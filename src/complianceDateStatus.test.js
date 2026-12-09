@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { isOverdueComplianceDate } from './complianceDateStatus.js'
+import { supportedPropertyRows } from './propertyDisclosure.js'
 
 const now = new Date('2026-12-09T17:00:00Z')
 const keys = ['gasExpiry', 'eicrExpiry', 'patExpiry', 'epcExpiry', 'brokerDate']
@@ -41,5 +42,26 @@ describe('overdue property compliance dates', () => {
     expect(app).toContain('className="negative" title="Overdue')
     expect(app).toContain('<PropertyMetricEditButton property={mobileProperty}')
     expect(app).toContain('<PropertyMetricEditButton property={property}')
+  })
+})
+
+describe('compliance dates remain visible in Essentials', () => {
+  const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8')
+  const group = app.split("{ title: 'Compliance & timing'")[1]?.split(']},')[0] ?? ''
+  // Read the actual row definitions, so an accidental advanced-only flag fails the test.
+  const rows = Array.from(group.matchAll(/\['([^']+)', \(p\) => shortDate\(p\.(\w+)\), 'date', (true|false), (?:null|'\w+'), null, '(\w+)'\]/g),
+    ([, label, key, advanced, supportKey]) => [label, (p) => p[key], 'date', advanced === 'true', null, null, supportKey])
+  const expected = ['brokerDate', 'gasExpiry', 'eicrExpiry', 'patExpiry', 'epcExpiry']
+  const property = { ...mortgage, ...Object.fromEntries(expected.map((key) => [key, '2026-12-08'])) }
+
+  it.each([false, true])('keeps all recorded compliance dates visible (advanced=%s)', (advanced) => {
+    expect(rows.map((row) => row[6])).toEqual(expected)
+    expect(supportedPropertyRows(rows, advanced, [property]).map((row) => row[6])).toEqual(expected)
+    expect(supportedPropertyRows(rows, advanced, [{}, property]).map((row) => row[6])).toEqual(expected)
+  })
+
+  it('preserves sparse-property disclosure without inventing expiry dates', () => {
+    expect(supportedPropertyRows(rows, false, [{ gasExpiry: '2027-01-01' }]).map((row) => row[6])).toEqual(['gasExpiry'])
+    expect(supportedPropertyRows(rows, false, [{}])).toEqual([])
   })
 })
