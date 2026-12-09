@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editableSections } from './data.js'
+import { COUNCIL_TAX_BANDS, createBlankProperty, editableSections, normalizePropertyRecord } from './data.js'
 import {
   PROPERTY_EDITOR_CORE_KEYS,
   PROPERTY_EDITOR_OPTIONAL_SECTIONS,
@@ -74,6 +74,27 @@ describe('property progressive disclosure semantics', () => {
     expect(supportedPropertyRows(rows, true, [{ id: 'p1' }]).map((row) => row[0])).toEqual(fields)
     expect(supportedPropertyRows(rows, true, []).map((row) => row[0])).toEqual(fields)
     expect(supportedPropertyRows(rows, true, [{ id: 'p1', factorsProvider: 'Speirs Gumley' }])).toHaveLength(8)
+  })
+
+  it('round-trips optional council tax bands without inferring values from property names', () => {
+    for (const name of ['BTL1', 'BTL2', 'BTL3']) {
+      expect(createBlankProperty(name).councilTaxBand).toBe('')
+      expect(normalizePropertyRecord({ name }).councilTaxBand).toBe('')
+    }
+    for (const band of COUNCIL_TAX_BANDS) {
+      const property = normalizePropertyRecord(JSON.parse(JSON.stringify({ id: 'test', councilTaxBand: band, epc: 'B', rent: 1100 })))
+      expect(property).toMatchObject({ id: 'test', councilTaxBand: band, epc: 'B', rent: 1100 })
+      expect(propertyMetricSupported(property, 'councilTaxBand')).toBe(true)
+    }
+    expect(normalizePropertyRecord({ councilTaxBand: ' c ' }).councilTaxBand).toBe('C')
+    expect(normalizePropertyRecord({ councilTaxBand: 'invalid' }).councilTaxBand).toBe('')
+    expect(propertyMetricSupported({}, 'councilTaxBand')).toBe(false)
+    const row = ['Council tax band', (p) => p.councilTaxBand, 'text', false, 'councilTaxBand', null, 'councilTaxBand']
+    expect(supportedPropertyRows([row], false, [{}])).toEqual([])
+    expect(supportedPropertyRows([row], true, [{}])).toEqual([row])
+    expect(supportedPropertyRows([row], false, [{ councilTaxBand: 'D' }, {}])).toEqual([row])
+    const purchase = PROPERTY_EDITOR_OPTIONAL_SECTIONS.find((section) => section.id === 'purchase')
+    expect(purchase.keys[purchase.keys.indexOf('epc') + 1]).toBe('councilTaxBand')
   })
 
   it('preserves Basic/Full semantics and retains a row when any compared property supports it', () => {

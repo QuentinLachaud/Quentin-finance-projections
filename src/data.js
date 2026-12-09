@@ -22,6 +22,11 @@ export const newAccountDefaults = {
 }
 
 export const DEFAULT_DEPOSIT_SCHEME = 'SafeDeposits Scotland'
+export const COUNCIL_TAX_BANDS = Object.freeze(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'])
+export const normalizeCouncilTaxBand = (value) => {
+  const band = typeof value === 'string' ? value.trim().toUpperCase() : ''
+  return COUNCIL_TAX_BANDS.includes(band) ? band : ''
+}
 
 const sharedCosts = {
   legionella: 0,
@@ -46,6 +51,7 @@ export const createBlankProperty = (name = 'BTL1') => ({
   areaSqm: 0,
   bedrooms: 0,
   epc: '',
+  councilTaxBand: '',
   rent: 0,
   purchaseDate: '',
   lender: '',
@@ -92,6 +98,7 @@ export const normalizePropertyRecord = (property = {}) => {
   const value = property && typeof property === 'object' ? property : {}
   return {
     ...value,
+    councilTaxBand: normalizeCouncilTaxBand(value.councilTaxBand),
     mortgageNumber: value.mortgageNumber ?? '',
     factorsProvider: value.factorsProvider ?? '',
     factorsAccountNumber: value.factorsAccountNumber ?? '',
@@ -113,7 +120,7 @@ export const editableSections = [
       ['purchasePrice', 'Purchase price', 'number'], ['homeReportPurchase', 'Home report at purchase', 'number'],
       ['latestValuation', 'Latest valuation', 'number'], ['loanAmount', 'Loan amount before fee', 'number'],
       ['areaSqm', 'Area (m²)', 'number'], ['bedrooms', 'Bedrooms', 'number'],
-      ['epc', 'EPC', 'text'], ['rent', 'Monthly rent', 'number'], ['purchaseDate', 'First purchased', 'date', true],
+      ['epc', 'EPC', 'text'], ['councilTaxBand', 'Council tax band', 'text', true], ['rent', 'Monthly rent', 'number'], ['purchaseDate', 'First purchased', 'date', true],
     ],
   },
   {

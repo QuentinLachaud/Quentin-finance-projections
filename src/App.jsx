@@ -6,7 +6,7 @@ import {
   Pencil, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Trash2, TrendingUp, Moon, Sun,
   WalletCards, X, LogOut, Settings, Cloud, CloudOff, ReceiptText, FileText, Users, UserRound, RefreshCw, AlertTriangle, Coffee, KeyRound, Wrench,
 } from 'lucide-react'
-import { assumptions, createBlankProperty, DEFAULT_DEPOSIT_SCHEME, editableSections, newAccountDefaults, normalizePropertyRecord } from './data.js'
+import { assumptions, createBlankProperty, COUNCIL_TAX_BANDS, DEFAULT_DEPOSIT_SCHEME, editableSections, newAccountDefaults, normalizePropertyRecord } from './data.js'
 import { calculatePortfolio, calculateProperty, currency, percent, projectPortfolio, shortDate } from './calculations.js'
 import { applySimulatedVoids } from './voidSimulation.js'
 import './voidSimulation.css'
@@ -101,6 +101,7 @@ const propertyGroups = [
     ['Postcode', (p) => p.postcode, 'text', false, 'postcode', null, 'postcode'],
     ['Bedrooms', (p) => p.bedrooms, 'integer', false, 'bedrooms', null, 'bedrooms'],
     ['EPC rating', (p) => p.epc, 'text', false, 'epc', null, 'epc'],
+    ['Council tax band', (p) => p.councilTaxBand, 'text', false, 'councilTaxBand', null, 'councilTaxBand'],
     ['Area', (p) => `${p.areaSqm} m²`, 'integer', true, 'areaSqm', null, 'area'],
     ['First purchased', (p) => shortDate(p.purchaseDate), 'date', true, 'purchaseDate', null, 'purchaseDate'],
   ]},
@@ -1549,14 +1550,17 @@ function EditDrawer({ property, loans = [], availableLoans = [], companies = [],
   const renderField = ([key, label, type, optional = false, placeholder = '']) => <label key={key} className={type === 'text' && ['address', 'depositHeld', 'tenantOccupation'].includes(key) ? 'wide' : ''}>
     <span>{label}{optional && <small>Optional</small>}</span>
     <div className={type === 'percent' ? 'input-suffix' : ''}>
-      <BrainDrainNumericInput
+      {key === 'councilTaxBand' ? <select data-property-field={key} value={draft[key] ?? ''} onChange={(event) => update(key, event.target.value, type)}>
+        <option value="">Not added</option>
+        {COUNCIL_TAX_BANDS.map((band) => <option key={band} value={band}>{band}</option>)}
+      </select> : <BrainDrainNumericInput
         data-property-field={key}
         type={type === 'percent' || type === 'optional-number' ? 'number' : type}
         step={type === 'percent' ? '0.1' : ['number', 'optional-number'].includes(type) ? 'any' : undefined}
         value={key === 'loanAmount' ? (draft.mortgagePrincipalAmount ?? draft.loanAmount ?? '') : type === 'percent' ? percentInputValue(draft[key]) : type === 'date' ? dateInputValue(draft[key]) : draft[key] ?? ''}
         onChange={(event) => update(key, event.target.value, type)}
         placeholder={placeholder || undefined}
-      />
+      />}
       {type === 'percent' && <small>%</small>}
       {type === 'date' && optional && dateInputValue(draft[key]) && <button type="button" className="text-button" aria-label={`Clear ${label}`} onClick={(event) => { event.preventDefault(); update(key, '', type) }}>Clear</button>}
     </div>

@@ -56,6 +56,19 @@ describe('Luna capability parity: atomic writes and portfolio context', () => {
     expect(tenantDepositDetails(result.state.tenants[0], result.state.properties).registrationNumber).toBe('DAN830177')
   })
 
+  it('updates and clears council tax bands without touching other properties or rent', () => {
+    const source = fixture()
+    const result = execute(source, 'property.update', 'BTL1', { councilTaxBand: ' d ' })
+    expect(result.state.properties[0]).toMatchObject({ councilTaxBand: 'D', rent: 1500 })
+    expect(result.state.properties[1]).toEqual(source.properties[1])
+    expect(source.properties[0].councilTaxBand).toBe('')
+    const cleared = execute(result.state, 'property.update', 'BTL1', { councilTaxBand: '' })
+    expect(cleared.state.properties[0].councilTaxBand).toBe('')
+    for (const value of ['J', 'band C', 3, null]) {
+      expect(() => execute(source, 'property.update', 'BTL1', { councilTaxBand: value })).toThrow(/Council tax band/)
+    }
+  })
+
   it('updates BTL2 to mydeposits and preserves existing insurance when omitted', () => {
     const source = fixture()
     source.properties[1].buildingsInsurancePolicyNumber = 'Existing policy'

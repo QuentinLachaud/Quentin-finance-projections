@@ -33,6 +33,7 @@ describe('Properties direct editing and mortgage verification', () => {
       ["Postcode", "postcode"],
       ["Bedrooms", "bedrooms"],
       ["EPC rating", "epc"],
+      ["Council tax band", "councilTaxBand"],
       ["Area", "areaSqm"],
       ["First purchased", "purchaseDate"],
       ["Gas certificate expiry", "gasExpiry"],
@@ -52,6 +53,12 @@ describe('Properties direct editing and mortgage verification', () => {
       expect(row).not.toMatch(/,\s*false,\s*'[A-Za-z]/)
       expect(row).not.toMatch(/,\s*true,\s*'[A-Za-z]/)
     }
+  })
+
+  it('places council tax immediately below EPC and offers a selectable band', () => {
+    expect(app).toMatch(/\['EPC rating'[^\n]*\n\s*\['Council tax band'/)
+    expect(app).toContain("key === 'councilTaxBand' ? <select data-property-field={key}")
+    expect(app).toContain('COUNCIL_TAX_BANDS.map((band)')
   })
 
   it('renders one shared accessible edit affordance in desktop and mobile metric rows', () => {
