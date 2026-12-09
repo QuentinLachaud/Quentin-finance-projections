@@ -1,4 +1,4 @@
-import { createBlankProperty, editableSections } from './data.js'
+import { createBlankProperty, editableSections, normalizeCouncilTaxBand } from './data.js'
 import {
   applyTenantToProperty,
   createTenant,
@@ -147,7 +147,7 @@ export const LUNA_DESTRUCTIVE_OPERATIONS = new Set([
 
 const PROPERTY_FIELDS = new Set([
   'name', 'address', 'postcode', 'flatNumber', 'purchasePrice', 'homeReportPurchase',
-  'latestValuation', 'areaSqm', 'bedrooms', 'epc', 'rent', 'purchaseDate',
+  'latestValuation', 'areaSqm', 'bedrooms', 'epc', 'councilTaxBand', 'rent', 'purchaseDate',
   'factorsFees', 'repairs', 'applianceReserve', 'legionella', 'gasCertificate',
   'eicr', 'mortgageAdmin', 'voidsOverride', 'qualifyingFinanceBalance',
   'gasExpiry', 'eicrExpiry', 'epcExpiry', 'patExpiry',
@@ -299,7 +299,12 @@ const validatedPropertyPatch = (raw) => {
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined) throw new Error('Undefined value for property field: ' + key)
     const definition = propertyFieldDefinitions.get(key)
-    if (definition?.type === 'optional-number' || definition?.type === 'number') {
+    if (key === 'councilTaxBand') {
+      if (typeof value !== 'string') throw new Error('Council tax band must be a letter A–I or empty.')
+      const band = normalizeCouncilTaxBand(value)
+      if (value.trim() && !band) throw new Error('Council tax band must be a letter A–I or empty.')
+      patch[key] = band
+    } else if (definition?.type === 'optional-number' || definition?.type === 'number') {
       const parsed = numberOrNull(value)
       if (parsed === null && definition.type === 'optional-number') {
         patch[key] = ''

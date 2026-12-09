@@ -7,7 +7,7 @@ export const PROPERTY_EDITOR_OPTIONAL_SECTIONS = [
     id: 'purchase',
     title: 'Purchase & property details',
     description: 'Purchase history and physical property details',
-    keys: ['flatNumber', 'purchasePrice', 'homeReportPurchase', 'areaSqm', 'bedrooms', 'epc', 'purchaseDate'],
+    keys: ['flatNumber', 'purchasePrice', 'homeReportPurchase', 'areaSqm', 'bedrooms', 'epc', 'councilTaxBand', 'purchaseDate'],
   },
   {
     id: 'financing',
@@ -110,6 +110,7 @@ export const propertyMetricSupported = (property = {}, supportKey = '') => {
     postcode: nonBlank(property?.postcode),
     bedrooms: finitePositive(property?.bedrooms),
     epc: nonBlank(property?.epc),
+    councilTaxBand: nonBlank(property?.councilTaxBand),
     area: finitePositive(property?.areaSqm),
     purchaseDate: nonBlank(property?.purchaseDate),
     factorsProvider: nonBlank(property?.factorsProvider),
@@ -139,7 +140,7 @@ export const supportedPropertyRows = (rows = [], advanced = false, properties = 
   return (Array.isArray(rows) ? rows : []).filter((row) => {
     if (!advanced && row?.[3] === true) return false
     // Full details must expose every administrative field, including values not yet supplied.
-    if (advanced && PROPERTY_ADMINISTRATION_KEYS.has(row?.[6])) return true
+    if (advanced && (PROPERTY_ADMINISTRATION_KEYS.has(row?.[6]) || row?.[6] === 'councilTaxBand')) return true
     const supportKey = row?.[6]
     if (!supportKey || propertyList.length === 0) return true
     return propertyList.some((property) => propertyMetricSupported(property, supportKey))
