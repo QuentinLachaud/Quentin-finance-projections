@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 const app = readFileSync(new URL('./App.jsx', import.meta.url), 'utf8')
 const dashboard = readFileSync(new URL('./OverviewPortfolioDashboard.jsx', import.meta.url), 'utf8')
 const css = readFileSync(new URL('./overviewCommandCentre.css', import.meta.url), 'utf8')
+const baseCss = readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
 const main = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8')
 const rentClock = readFileSync(new URL('./RentMonthDial.jsx', import.meta.url), 'utf8')
 
@@ -52,6 +53,28 @@ describe('reversible Overview command centre', () => {
     expect(propertyRow).toContain('<PropertyFinancingSummary property={property} variant="row" />')
     expect(propertyRow).toContain('onClick={() => onEdit(property.id)}')
     expect(overview).toContain('onToggle={toggleProperty}')
+  })
+
+  it('shows property names without synthetic number badges in rows and sidebar', () => {
+    const sidebar = app.slice(app.indexOf('<small>YOUR BTLS</small>'), app.indexOf('aria-label={p.active', app.indexOf('<small>YOUR BTLS</small>')))
+    expect(propertyRow).toContain('<b>{property.name}</b>')
+    expect(propertyRow).not.toContain('overview-property-row-index')
+    expect(sidebar).toContain('<span>{p.name}<small>{p.postcode}</small></span>')
+    expect(sidebar).not.toContain('<i>{p.name')
+    expect(propertyRow).not.toContain('property.name.replace(')
+    expect(sidebar).not.toContain('p.name.replace(')
+    expect(sidebar).toContain('key={p.id}')
+    expect(sidebar).toContain('toggleSimulatedVoid(p.id)')
+    expect(overview).toContain('key={property.id} property={property}')
+  })
+
+  it('reclaims the removed badge column at desktop and mobile breakpoints', () => {
+    expect(baseCss).toContain('grid-template-areas: "identity key quick chevron"')
+    expect(baseCss).not.toContain('overview-property-row-index')
+    for (const styles of [baseCss, css]) {
+      expect(styles).not.toContain('"index identity chevron"')
+      expect(styles).toMatch(/"identity chevron"\s+"key key"\s+"quick quick"/)
+    }
   })
 
   it('summarises three scenarios with detail expanded by default and a projections shortcut', () => {

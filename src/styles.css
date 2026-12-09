@@ -7957,7 +7957,7 @@ textarea {
   padding: 10px 12px;
   border: 0;
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) minmax(104px, auto) 26px;
+  grid-template-columns: minmax(0, 1fr) minmax(104px, auto) 26px;
   align-items: center;
   gap: 11px;
   color: var(--ui-text);
@@ -7979,16 +7979,6 @@ textarea {
   outline-offset: -2px;
 }
 
-.overview-property-row-index {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  color: var(--ui-accent-strong);
-  background: color-mix(in srgb, var(--ui-accent) 11%, var(--ui-surface));
-  font: 700 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-}
 
 .overview-property-row-identity,
 .overview-property-row-value {
@@ -8368,11 +8358,10 @@ textarea {
   .overview-property-row-toggle {
     min-height: 66px;
     padding: 9px 10px;
-    grid-template-columns: 32px minmax(0, 1fr) minmax(84px, auto) 22px;
+    grid-template-columns: minmax(0, 1fr) minmax(84px, auto) 22px;
     gap: 8px;
   }
 
-  .overview-property-row-index { width: 29px; height: 29px; }
   .overview-property-row-identity b,
   .overview-property-row-value b { font-size: 13px; }
 
@@ -8425,7 +8414,7 @@ textarea {
 
 @media (min-width: 761px) and (max-width: 1180px) {
   .overview-property-row-toggle {
-    grid-template-columns: 34px minmax(0, 1fr) minmax(118px, auto) 26px;
+    grid-template-columns: minmax(0, 1fr) minmax(118px, auto) 26px;
   }
 
   .overview-property-row-metrics { padding-inline: 56px; }
@@ -11068,8 +11057,8 @@ textarea {
   padding: 13px 58px 13px 15px;
   border: 0;
   display: grid;
-  grid-template-columns: 34px minmax(170px, 1.15fr) minmax(170px, .75fr) minmax(270px, 1.25fr) 22px;
-  grid-template-areas: "index identity key quick chevron";
+  grid-template-columns: minmax(170px, 1.15fr) minmax(170px, .75fr) minmax(270px, 1.25fr) 22px;
+  grid-template-areas: "identity key quick chevron";
   align-items: center;
   gap: 14px;
   color: inherit;
@@ -11081,18 +11070,6 @@ textarea {
   background: color-mix(in srgb, var(--ui-soft, #f2f6f3) 54%, transparent);
 }
 
-.overview-property-row-index {
-  grid-area: index;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  color: var(--green);
-  background: color-mix(in srgb, var(--green) 10%, var(--ui-surface, #fff));
-  font-size: 11px;
-  font-weight: 720;
-}
 
 .overview-property-row-identity {
   grid-area: identity;
@@ -11444,7 +11421,7 @@ textarea {
   .overview-property-row-toggle {
     min-height: 84px;
     padding-inline: 14px 56px;
-    grid-template-columns: 32px minmax(150px, 1.05fr) minmax(145px, .75fr) minmax(220px, 1.2fr) 20px;
+    grid-template-columns: minmax(150px, 1.05fr) minmax(145px, .75fr) minmax(220px, 1.2fr) 20px;
     gap: 11px;
   }
 
@@ -11470,16 +11447,15 @@ textarea {
   .overview-property-row-toggle {
     min-height: 118px;
     padding: 11px 46px 11px 11px;
-    grid-template-columns: 30px minmax(0, 1fr) 18px;
+    grid-template-columns: minmax(0, 1fr) 18px;
     grid-template-areas:
-      "index identity chevron"
-      ". key key"
-      ". quick quick";
+      "identity chevron"
+      "key key"
+      "quick quick";
     align-items: center;
     gap: 8px 9px;
   }
 
-  .overview-property-row-index { width: 28px; height: 28px; border-radius: 8px; }
   .overview-property-row-identity b { font-size: 13px; }
   .overview-property-row-identity small { font-size: 9.5px; }
   .overview-property-row-key {
