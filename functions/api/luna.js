@@ -65,7 +65,7 @@ const savePortfolio = async (env, authorization, userId, portfolio, expectedUpda
     : 'portfolio_states?on_conflict=user_id'
   const rows = await supabaseFetch(env, authorization, path, {
     method: versioned ? 'PATCH' : 'POST',
-    headers: { prefer: versioned ? 'return=representation' : 'resolution=merge-duplicates,return=representation' },
+    headers: { prefer: versioned ? 'return=representation' : 'resolution=ignore-duplicates,return=representation' },
     body: JSON.stringify(versioned ? { portfolio } : { user_id: userId, portfolio }),
   })
   if (!rows?.length) {
