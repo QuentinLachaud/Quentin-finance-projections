@@ -11,6 +11,7 @@ import { calculatePortfolio, calculateProperty, currency, percent, projectPortfo
 import { applySimulatedVoids } from './voidSimulation.js'
 import './voidSimulation.css'
 import { calendarDate, dateInputValue } from './dateUtils.js'
+import { isOverdueComplianceDate } from './complianceDateStatus.js'
 import {
   activeOfficers, activePsc, companyDeadlines, formatCompanyAddress,
   identityVerificationSummary, officialCompanyUrl, outstandingCharges,
@@ -295,10 +296,16 @@ function PropertyMetricEditButton({ property, label, editField, onEdit }) {
   return <button type="button" className="property-metric-edit" aria-label={`${actionLabel} for ${property.name}`} onClick={() => onEdit(property.id, editField)}><Pencil size={13} /></button>
 }
 
+function PropertyMetricDisplay({ property, getter, supportKey }) {
+  const value = getter(property)
+  if (!isOverdueComplianceDate(property, supportKey)) return value
+  return <span className="negative" title="Overdue — review the recorded date" aria-label={`${value} — overdue`} style={{ fontWeight: 650 }}>{value}</span>
+}
+
 function PropertyMetricValue({ property, label, getter, kind, editField, supportKey, onEdit }) {
   const supported = propertyMetricSupported(property, supportKey)
   return <span className={`property-metric-value ${supported ? '' : 'missing'}`}>
-    {supported ? getter(property) : <span className="property-metric-missing">Not added</span>}
+    {supported ? <PropertyMetricDisplay property={property} getter={getter} supportKey={supportKey} /> : <span className="property-metric-missing">Not added</span>}
     <PropertyMetricEditButton property={property} label={label} editField={editField} onEdit={onEdit} />
   </span>
 }
@@ -2862,7 +2869,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
                     </button>
                   </header>
                   {!collapsed && <div className="mobile-property-group-list">
-                    {mobileProperty ? (rows.length ? rows.map(([label, getter, kind, advanced, editField, help, supportKey]) => <div className={`mobile-property-row ${advanced ? 'advanced' : ''}`} key={label}><span className="property-metric-label">{label}<PropertyMetricHelp label={label} help={help} /></span><span className="mobile-property-row-value"><strong className={`${kind} ${label === 'Operating cash flow / month' ? (mobileProperty.operatingCashflow >= 0 ? 'property-cashflow-positive' : 'property-cashflow-negative') : ''}`}>{getter(mobileProperty)}</strong><PropertyMetricEditButton property={mobileProperty} label={label} editField={editField} onEdit={openPropertyEditor} /></span></div>) : <div className="mobile-property-empty property-group-empty"><span>{group.emptyLabel}</span><button type="button" className="text-button" onClick={() => openPropertyEditor(mobileProperty.id, group.emptyEditField)}><Plus size={14} /> Add details</button></div>) : <div className="mobile-property-empty">No BTL selected</div>}
+                    {mobileProperty ? (rows.length ? rows.map(([label, getter, kind, advanced, editField, help, supportKey]) => <div className={`mobile-property-row ${advanced ? 'advanced' : ''}`} key={label}><span className="property-metric-label">{label}<PropertyMetricHelp label={label} help={help} /></span><span className="mobile-property-row-value"><strong className={`${kind} ${label === 'Operating cash flow / month' ? (mobileProperty.operatingCashflow >= 0 ? 'property-cashflow-positive' : 'property-cashflow-negative') : ''}`}><PropertyMetricDisplay property={mobileProperty} getter={getter} supportKey={supportKey} /></strong><PropertyMetricEditButton property={mobileProperty} label={label} editField={editField} onEdit={openPropertyEditor} /></span></div>) : <div className="mobile-property-empty property-group-empty"><span>{group.emptyLabel}</span><button type="button" className="text-button" onClick={() => openPropertyEditor(mobileProperty.id, group.emptyEditField)}><Plus size={14} /> Add details</button></div>) : <div className="mobile-property-empty">No BTL selected</div>}
                   </div>}
                 </section>
               })}
