@@ -118,10 +118,10 @@ const propertyGroups = [
   ]},
   { title: 'Compliance & timing', description: 'Remortgage and statutory safety dates', tone: 'amber', emptyLabel: 'No compliance dates have been added yet.', emptyEditField: 'gasExpiry', rows: [
     ['Call broker', (p) => shortDate(p.brokerDate), 'date', false, null, null, 'brokerDate'],
-    ['Gas certificate expiry', (p) => shortDate(p.gasExpiry), 'date', true, 'gasExpiry', null, 'gasExpiry'],
-    ['EICR expiry', (p) => shortDate(p.eicrExpiry), 'date', true, 'eicrExpiry', null, 'eicrExpiry'],
-    ['PAT testing expiry', (p) => shortDate(p.patExpiry), 'date', true, 'patExpiry', null, 'patExpiry'],
-    ['EPC expiry', (p) => shortDate(p.epcExpiry), 'date', true, 'epcExpiry', null, 'epcExpiry'],
+    ['Gas certificate expiry', (p) => shortDate(p.gasExpiry), 'date', false, 'gasExpiry', null, 'gasExpiry'],
+    ['EICR expiry', (p) => shortDate(p.eicrExpiry), 'date', false, 'eicrExpiry', null, 'eicrExpiry'],
+    ['PAT testing expiry', (p) => shortDate(p.patExpiry), 'date', false, 'patExpiry', null, 'patExpiry'],
+    ['EPC expiry', (p) => shortDate(p.epcExpiry), 'date', false, 'epcExpiry', null, 'epcExpiry'],
   ]},
 ]
 
