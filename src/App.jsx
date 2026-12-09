@@ -546,7 +546,6 @@ function OverviewPropertyRow({ property, onEdit, onClone, onToggle }) {
         aria-label={`${expanded ? 'Collapse' : 'Expand'} ${property.name} property overview`}
         onClick={() => setExpanded((current) => !current)}
       >
-        <span className="overview-property-row-index">{property.name.replace(/\D/g, '') || '•'}</span>
         <span className="overview-property-row-identity">
           <b>{property.name}</b>
           <small>{subtitle}</small>
@@ -2425,7 +2424,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             </>}
             <small>YOUR BTLS</small>
             {calculated.map((p) => <div key={p.id} className={`property-nav-row ${p.active ? 'included' : 'excluded'}`}>
-              <button className="property-nav" onClick={() => { setSection('Properties'); setSearch(p.name); setMobilePropertyId(p.id); setMobileNavOpen(false) }}><i>{p.name.replace(/\D/g, '')}</i><span>{p.name}<small>{p.postcode}</small></span></button>
+              <button className="property-nav" onClick={() => { setSection('Properties'); setSearch(p.name); setMobilePropertyId(p.id); setMobileNavOpen(false) }}><span>{p.name}<small>{p.postcode}</small></span></button>
               <button
                 type="button"
                 className={`property-nav-void ${p.simulatedVoid ? 'is-void' : 'is-rented'}`}

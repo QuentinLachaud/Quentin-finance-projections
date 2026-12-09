@@ -71,7 +71,7 @@
   margin-bottom: 0;
 }
 .overview-operating-grid .overview-property-row-toggle {
-  grid-template-columns: 28px minmax(85px, 1fr) minmax(95px, .78fr) minmax(165px, 1.25fr) 18px;
+  grid-template-columns: minmax(85px, 1fr) minmax(95px, .78fr) minmax(165px, 1.25fr) 18px;
   min-height: 83px;
   gap: 9px;
   padding: 10px 45px 10px 11px;
@@ -173,7 +173,7 @@
   .overview-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .overview-summary-cashflow { grid-column: 1 / -1; min-height: 112px; }
   .overview-operating-grid .overview-property-row-toggle {
-    grid-template-columns: 34px minmax(150px, 1.05fr) minmax(145px, .75fr) minmax(220px, 1.2fr) 20px;
+    grid-template-columns: minmax(150px, 1.05fr) minmax(145px, .75fr) minmax(220px, 1.2fr) 20px;
   }
 }
 
@@ -233,8 +233,8 @@
   .overview-operating-grid .overview-property-row-toggle {
     min-height: 112px;
     padding: 11px 46px 11px 11px;
-    grid-template-columns: 30px minmax(0, 1fr) 18px;
-    grid-template-areas: "index identity chevron" ". key key" ". quick quick";
+    grid-template-columns: minmax(0, 1fr) 18px;
+    grid-template-areas: "identity chevron" "key key" "quick quick";
     gap: 8px;
   }
   .overview-operating-grid .overview-property-row-key { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -288,7 +288,7 @@
   .overview-desktop-summary-row .overview-rent-rail .rent-progress-range { width: 100%; }
   .overview-operating-grid { display: block; }
   .overview-operating-grid .overview-property-view-stage { min-width: 0; }
-  .overview-operating-grid .overview-property-row-toggle { grid-template-columns: 28px minmax(145px, 1.1fr) minmax(120px, .8fr) minmax(320px, 2.5fr) 18px; min-height: 74px; }
+  .overview-operating-grid .overview-property-row-toggle { grid-template-columns: minmax(145px, 1.1fr) minmax(120px, .8fr) minmax(320px, 2.5fr) 18px; min-height: 74px; }
 }
 @media (min-width: 761px) and (max-width: 1180px) {
   .overview-desktop-summary-row { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }

@@ -64,7 +64,8 @@ describe('row-only Overview property view', () => {
     expect(start).toBeGreaterThanOrEqual(0)
     expect(css).toContain('font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif')
     expect(css).toMatch(/@media \(min-width: 1181px\)[\s\S]*?\.overview-property-view-stage\[data-view='rows'\] \.overview-property-rows[\s\S]*?max-width:\s*1120px/)
-    expect(css).toMatch(/@media \(max-width: 760px\)[\s\S]*?grid-template-areas:[\s\S]*?"index identity chevron"[\s\S]*?"\. key key"[\s\S]*?"\. quick quick"/)
+    expect(css).toMatch(/@media \(max-width: 760px\)[\s\S]*?\.overview-property-row-toggle\s*\{[^}]*?grid-template-columns:\s*minmax\(0,\s*1fr\)\s+18px;[^}]*?grid-template-areas:\s*"identity chevron"\s*"key key"\s*"quick quick";/)
+    expect(css).not.toContain('"index identity chevron"')
   })
 
   it('does not animate the row-only Overview property stage', () => {
