@@ -9,6 +9,8 @@ import {
 } from 'lucide-react'
 import { currency, percent } from './calculations.js'
 import { bufferVisualTarget } from './bufferAnimation.js'
+import { cashflowBreakdown, cashflowBreakdownFor } from './overviewCashflowBreakdown.js'
+import './overviewCashflowBreakdown.css'
 
 const finite = (value) => {
   const number = Number(value)
@@ -47,19 +49,40 @@ function BufferRing({ portfolio, large = false }) {
   </div>
 }
 
-function LedgerRow({ label, note, value, total = false, tone = 'default' }) {
-  return <div className={`overview-insight-ledger-row ${total ? 'total' : ''} ${tone}`}>
+function ContributionList({ rows, outflow = false, allocationNote }) {
+  return <div className="overview-cashflow-contributions">
+    {allocationNote && <small className="overview-cashflow-allocation-note">{allocationNote}</small>}
+    {rows.length === 0 && <small>No included properties</small>}
+    {rows.map(row => <div className="overview-cashflow-contribution" key={row.id}>
+      <span>{row.name}{row.void && <small> · Void</small>}</span>
+      <strong>{currency(outflow ? -row.value : row.value, 2)}</strong>
+    </div>)}
+  </div>
+}
+
+function LedgerRow({ label, note, value, total = false, tone = 'default', rows, outflow, allocationNote }) {
+  const className = `overview-insight-ledger-row ${total ? 'total' : ''} ${tone}`
+  const content = <>
     <span>
       <b>{label}</b>
       {note && <small>{note}</small>}
     </span>
     <strong>{value}</strong>
-  </div>
+  </>
+  if (!rows) return <div className={className}>{content}</div>
+  return <details className="overview-cashflow-disclosure">
+    <summary className={className}>{content}<span className="overview-cashflow-chevron" aria-hidden="true" /></summary>
+    <ContributionList rows={rows} outflow={outflow} allocationNote={allocationNote} />
+  </details>
 }
 
 export function CashFlowDetail({ portfolio, settings }) {
   const scenario = portfolio.scenarios?.[0] || {}
   const isCompany = settings.accountType !== 'private'
+  const contributions = cashflowBreakdown(portfolio)
+  const rows = field => cashflowBreakdownFor(contributions, field)
+  const sharedNote = 'Allocated equally across included properties in each company; not a property-specific charge.'
+  const taxNote = 'Estimated entity-level tax allocated by positive pre-tax cash contribution (equally if none); not separate tax liabilities.'
   return <>
     <p className="overview-insight-explainer">
       {isCompany
@@ -67,29 +90,37 @@ export function CashFlowDetail({ portfolio, settings }) {
         : 'Conservative monthly property cash flow after operating allowances and estimated property income tax.'}
     </p>
     <div className="overview-insight-ledger">
-      <LedgerRow label="Scheduled rent" note="Current monthly rent before the conservative void allowance" value={currency(portfolio.rent)} />
-      <LedgerRow label="Void allowance" note="Conservative rent not expected to be collected" value={negativeCurrency(scenario.voidLoss)} />
-      <LedgerRow label="Property fixed costs" note="Mortgage interest, factors, compliance and finance administration" value={negativeCurrency(portfolio.propertyFixedCosts)} />
-      {finite(scenario.management) > 0 && <LedgerRow label="Management" note="Rent-linked management charge in this scenario" value={negativeCurrency(scenario.management)} />}
-      <LedgerRow label="Repair & appliance reserve" note="Conservative monthly problem-cost allowance" value={negativeCurrency(scenario.problemBudget)} />
-      {isCompany && <LedgerRow label="Company costs" note="Enabled recurring company overheads" value={negativeCurrency(portfolio.companyCosts)} />}
+      <LedgerRow label="Scheduled rent" note="Current monthly rent before the conservative void allowance" value={currency(portfolio.rent)} rows={rows('rent')} />
+      <LedgerRow label="Void allowance" note="Conservative rent not expected to be collected" value={negativeCurrency(scenario.voidLoss)} rows={rows('voidLoss')} outflow />
+      <LedgerRow label="Property fixed costs" note="Mortgage payments, factors, compliance and finance administration" value={negativeCurrency(portfolio.propertyFixedCosts)} rows={rows('fixedCosts')} outflow />
+      {finite(scenario.management) > 0 && <LedgerRow label="Management" note="Rent-linked management charge in this scenario" value={negativeCurrency(scenario.management)} rows={rows('management')} outflow />}
+      <LedgerRow label="Repair & appliance reserve" note="Conservative monthly allowance for rented properties only" value={negativeCurrency(scenario.problemBudget)} rows={rows('problemBudget')} outflow />
+      {isCompany && <LedgerRow label="Company costs" note="Enabled recurring company overheads" value={negativeCurrency(portfolio.companyCosts)} rows={rows('companyCosts')} outflow allocationNote={sharedNote} />}
       <LedgerRow
         label={isCompany ? 'Estimated corporation tax' : 'Estimated property income tax'}
         note={isCompany
           ? 'Tax charge shown as a positive amount; already deducted from monthly cash flow.'
           : 'Current monthly planning estimate; negative denotes a cash outflow.'}
         value={isCompany ? currency(Math.max(0, finite(scenario.tax))) : negativeCurrency(scenario.tax)}
+        rows={rows('tax')} outflow={!isCompany} allocationNote={taxNote}
       />
       <LedgerRow
         total
         tone={finite(scenario.cashflow) >= 0 ? 'positive' : 'warn'}
         label={isCompany ? 'Company + extraction cash' : 'Net monthly cash flow'}
         value={currency(scenario.cashflow)}
+        rows={rows('cashflow')} allocationNote="Net contributions include the allocated company costs and tax above."
       />
     </div>
     {isCompany && <div className="overview-insight-split">
-      <div><span>Company bank cash flow</span><strong>{currency(scenario.bankCashflow)}</strong><small>After extraction leaves the company</small></div>
-      <div><span>Cash extracted</span><strong>{currency(portfolio.extractionTotal)}</strong><small>Added back for the combined headline</small></div>
+      <div><details className="overview-cashflow-split-disclosure">
+        <summary><span>Company bank cash flow</span><strong>{currency(scenario.bankCashflow)}</strong><small>After extraction leaves the company</small></summary>
+        <ContributionList rows={rows('bankCashflow')} allocationNote="Includes allocated company costs, tax and extractions." />
+      </details></div>
+      <div><details className="overview-cashflow-split-disclosure">
+        <summary><span>Cash extracted</span><strong>{currency(portfolio.extractionTotal)}</strong><small>Added back for the combined headline</small></summary>
+        <ContributionList rows={rows('extractions')} allocationNote={sharedNote} />
+      </details></div>
     </div>}
   </>
 }

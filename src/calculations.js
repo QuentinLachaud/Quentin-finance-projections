@@ -111,7 +111,9 @@ export function calculateProperty(property, settings, now = new Date()) {
     : Number(property.mortgageAdmin)
   const complianceBudget = Number(property.legionella) + Number(property.gasCertificate) + Number(property.eicr)
   const financeAdminBudget = mortgageAdmin
-  const problemBudget = Number(property.repairs) + Number(property.applianceReserve)
+  // The repair/appliance reserve is suspended in an explicit void scenario only.
+  // Contracted budgets remain intact; fixed ownership costs continue.
+  const problemBudget = simulatedVoid ? 0 : Number(property.repairs) + Number(property.applianceReserve)
   const fixedCosts = monthlyPayment + Number(property.factorsFees) + complianceBudget + financeAdminBudget
   // A known simulated void already removes 100% of this BTL's rent. Never also
   // subtract its normal estimated vacancy reserve (including manual overrides).
