@@ -5,6 +5,7 @@ import LunaMessageContent from './LunaMessageContent.jsx'
 import { safeLunaChatActions } from './lunaChatActions.js'
 import { buildLunaContinuationRequest, normalizeLunaContinuation } from './lunaContinuation.js'
 import { sanitizeLunaUiContext } from './lunaUiActions.js'
+import { formatLunaUsage } from './lunaUsage.js'
 import {
   LUNA_GREETING,
   LUNA_HISTORY_MESSAGE_LIMIT,
@@ -200,14 +201,18 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
 
   const receiveResult = (result, completedTurnId) => {
     const plan = normalizeLunaContinuation(result.continuation)
-    const reply = assistantMessage(result.message || 'Done.', !result.confirmation && !plan, safeLunaChatActions(result.chatActions, uiActionContext))
+    const reply = { ...assistantMessage(
+      plan ? 'Paused stage progress (not authorization): ' + plan.context : result.message || 'Done.',
+      !result.confirmation,
+      safeLunaChatActions(result.chatActions, uiActionContext),
+    ), ...(plan ? { displayText: result.message || 'Review the proposed remaining steps.' } : {}), usage: result.usage }
     setMessages((current) => appendMessage(
       current.map((message) => message.id === completedTurnId ? { ...message, persist: true } : message),
       reply,
     ))
     // Confirmation and continuation are intentionally different. A continuation
     // can only submit an ordinary user request; it cannot set confirmed=true.
-    setPending(result.confirmation || (plan ? { kind: 'continuation', plan, replyId: reply.id } : null))
+    setPending(result.confirmation || (plan ? { kind: 'continuation', plan, replyId: reply.id, expectedUpdatedAt: result.continuation.expectedUpdatedAt } : null))
   }
 
   const declineContinuation = () => {
@@ -224,16 +229,15 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     const message = buildLunaContinuationRequest(pending.plan)
     if (!message) return
     continuingRef.current = true
-    const replyId = pending.replyId
     const history = boundedLunaTurns(messages)
-    const turn = userMessage('Approve and continue with the proposed steps.', false)
+    const turn = { ...userMessage(message, false), displayText: 'Approve and continue with the proposed steps.' }
     // Consume the button before sending. Do not automatically replay an
     // approval after a network error; the server may have already saved data.
     setPending(null)
     setWorking(true)
-    setMessages((current) => appendMessage(current.map((item) => item.id === replyId ? { ...item, persist: true } : item), turn))
+    setMessages((current) => appendMessage(current, turn))
     try {
-      const result = await call({ message, history })
+      const result = await call({ message, history, continuationRevision: pending.expectedUpdatedAt })
       receiveResult(result, turn.id)
     } catch (error) {
       setMessages((current) => appendMessage(current, assistantMessage(error.message + ' Review the current saved portfolio before requesting further changes.', false)))
@@ -289,7 +293,8 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
       {messages.slice(-10).map((message) => {
         const chatActions = message.role === 'assistant' ? safeLunaChatActions(message.chatActions, uiActionContext) : []
         return <div key={message.id} className={`luna-message ${message.role}`}>
-          {message.role === 'assistant' ? <LunaMessageContent text={message.text} /> : message.text}
+          {message.role === 'assistant' ? <LunaMessageContent text={message.displayText || message.text} /> : message.displayText || message.text}
+          {message.role === 'assistant' && formatLunaUsage(message.usage) && <small className="luna-usage">{formatLunaUsage(message.usage)}</small>}
           {chatActions.length > 0 && <div className="luna-chat-actions" aria-label="Suggested actions">
             {chatActions.map((descriptor) => <button
               type="button"
