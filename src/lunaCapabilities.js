@@ -188,7 +188,7 @@ const LOAN_FIELDS = new Set([
 
 const CONTRACTOR_FIELDS = new Set([
   'name', 'firstName', 'lastName', 'companyName', 'phone', 'email', 'trade',
-  'tagIds', 'propertyIds', 'lastJobMonth', 'lastJobYear', 'notes',
+  'tagIds', 'propertyIds', 'lastJobMonth', 'lastJobYear', 'notes', 'status',
 ])
 
 const SETTINGS_FIELDS = new Set([
