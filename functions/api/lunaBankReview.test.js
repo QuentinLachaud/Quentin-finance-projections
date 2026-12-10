@@ -11,6 +11,10 @@ describe('Luna bank review', () => {
     expect(() => bankReviewPatch(row(), { amount: -5 }, portfolio)).toThrow(/supported/)
     expect(() => bankReviewPatch(row(), { property: 'missing' }, portfolio)).toThrow(/not found/)
     expect(() => bankReviewPatch(row(), { isTransfer: true, property: 'BTL1' }, portfolio)).toThrow(/Internal transfers/)
+    expect(() => bankReviewPatch({ ...row(), category: 'transfer' }, { property: 'BTL1' }, portfolio)).toThrow(/Internal transfers/)
+    expect(() => bankReviewPatch(row(), { category: ' ' }, portfolio)).toThrow(/category/)
+    expect(() => bankReviewPatch(row(), { performanceTreatment: 'financing' }, portfolio)).toThrow(/Unsupported performance treatment/)
+    expect(bankReviewPatch(row(), { category: 'mortgage', performanceTreatment: 'auto' }, portfolio)).toMatchObject({ category: 'mortgage', performance_treatment: 'auto' })
   })
   it('proposes a review without writing and updates only the exact same-user revision upon confirmation', async () => {
     let current = row()

@@ -14,7 +14,7 @@ describe('Performance v3 history + forecast integration', () => {
     expect(app).toContain('user={user}')
     expect(ui).toContain("onAssumptionChange?.('performanceUpdates'")
     expect(ui).toContain("onAssumptionChange?.('performanceModelOverrides'")
-    expect(ui).toContain("useBankPerformanceData(user?.id)")
+    expect(ui).toContain("useBankPerformanceData(user?.id, bankRefreshKey)")
     expect(forecast).not.toContain("from('performance_")
   })
 

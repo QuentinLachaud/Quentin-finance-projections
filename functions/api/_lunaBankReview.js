@@ -1,7 +1,7 @@
 import { BANK_CATEGORIES, normalizeBankCategory, reviewPatchFromDraft } from '../../src/banking.js'
 import { resolveLunaProperty } from '../../src/lunaCapabilities.js'
 
-const TREATMENTS = new Set(['auto', 'operating', 'financing', 'company', 'investor', 'extraction', 'capital', 'liability', 'exclude'])
+const TREATMENTS = new Set(['auto', 'operating', 'company', 'investor', 'extraction', 'capital', 'liability', 'exclude'])
 const FIELDS = new Set(['category', 'property', 'performanceTreatment', 'excludeFromPerformance', 'isTransfer'])
 const SELECT = 'id,booked_at,amount,currency,description,counterparty,status,category,is_transfer,category_overridden,property_id,performance_treatment,exclude_from_performance,updated_at'
 const record = (value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -12,7 +12,7 @@ const transactionId = (target) => {
   return target
 }
 const categoryId = (value) => {
-  if (typeof value !== 'string') throw invalid('Specify a supported bank category.')
+  if (typeof value !== 'string' || !value.trim()) throw invalid('Specify a supported bank category.')
   const key = value.trim().toLowerCase()
   const category = BANK_CATEGORIES.find(([id, label]) => id === normalizeBankCategory(key) || label.toLowerCase() === key)
   if (!category) throw invalid('Unsupported bank category.')
@@ -45,11 +45,13 @@ export function bankReviewPatch(row, raw, portfolio) {
     if (typeof raw.excludeFromPerformance !== 'boolean') throw invalid('excludeFromPerformance must be true or false.')
     excludeFromPerformance = raw.excludeFromPerformance
   }
-  if (category === 'transfer' && (has(raw, 'category') || has(raw, 'isTransfer'))) {
+  if (category === 'transfer') {
     if (has(raw, 'property') && propertyId) throw invalid('Internal transfers cannot be assigned to a property.')
     if (has(raw, 'performanceTreatment') && performanceTreatment !== 'auto') throw invalid('Internal transfers use automatic cash-flow treatment.')
-    propertyId = ''
-    performanceTreatment = 'auto'
+    if (has(raw, 'category') || has(raw, 'isTransfer')) {
+      propertyId = ''
+      performanceTreatment = 'auto'
+    }
   }
   const canonical = reviewPatchFromDraft({ category, propertyId, performanceTreatment, excludeFromPerformance })
   const patch = {}
