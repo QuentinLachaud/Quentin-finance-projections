@@ -104,3 +104,37 @@ describe('Luna server-side UI operation resolution', () => {
     })).toThrow('not found or ambiguous')
   })
 })
+
+
+describe('Luna temporary view parity', () => {
+  it('sets and clears explicit voids without mutating portfolio or relying on toggle state', () => {
+    const original = structuredClone(portfolio)
+    const set = executeLunaUiOperation(portfolio, {
+      operation: 'void.set', workspace: 'overview', target: null, data: { properties: ['BTL 1', 'BTL2'], enabled: true },
+    })
+    expect(set.actions).toEqual([{ type: 'set_simulated_void', propertyIds: ['property-btl-1', 'property-btl-2'], enabled: true }])
+    const setSimulatedVoid = vi.fn(), clearSimulatedVoids = vi.fn()
+    const clear = executeLunaUiOperation(portfolio, { operation: 'void.clear', workspace: 'overview', target: null, data: null })
+    const result = dispatchClientUiActions([...set.actions, ...clear.actions], portfolio, { setSimulatedVoid, clearSimulatedVoids })
+    expect(result.rejected).toEqual([])
+    expect(setSimulatedVoid).toHaveBeenCalledWith(['property-btl-1', 'property-btl-2'], true)
+    expect(clearSimulatedVoids).toHaveBeenCalledOnce()
+    expect(portfolio).toEqual(original)
+    expect(() => executeLunaUiOperation(portfolio, { operation: 'void.set', workspace: 'overview', target: 'Missing', data: { enabled: true } })).toThrow(/not found/)
+    expect(() => validateClientUiAction({ type: 'set_simulated_void', propertyIds: ['missing'], enabled: true }, portfolio)).toThrow()
+  })
+
+  it('reads only bounded validated local context and dispatches only supported preferences', () => {
+    const view = executeLunaUiOperation(portfolio, { operation: 'view.get', workspace: 'overview', target: null, data: null }, {
+      voidPropertyIds: ['property-btl-1', 'invented'], theme: 'dark', notificationsOpen: false, arbitrary: 'secret',
+    })
+    expect(view.context).toEqual({ voidPropertyIds: ['property-btl-1'], theme: 'dark', notificationsOpen: false })
+    expect(view.actions).toEqual([])
+    const set = executeLunaUiOperation(portfolio, { operation: 'view.set', workspace: 'settings', target: null, data: { theme: 'light', advancedPropertyView: true, accent: 'ocean' } })
+    const setViewPreferences = vi.fn()
+    dispatchClientUiActions(set.actions, portfolio, { setViewPreferences })
+    expect(setViewPreferences).toHaveBeenCalledWith({ theme: 'light', advancedPropertyView: true, accent: 'ocean' })
+    expect(() => executeLunaUiOperation(portfolio, { operation: 'view.set', workspace: 'settings', target: null, data: { theme: 'secret' } })).toThrow()
+    expect(() => validateClientUiAction({ type: 'set_view_preferences', fields: { portfolio: {} } })).toThrow()
+  })
+})
