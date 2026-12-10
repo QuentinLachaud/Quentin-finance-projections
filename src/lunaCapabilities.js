@@ -32,7 +32,7 @@ import { createPerformanceEvent, normalizePerformanceEvent, PERFORMANCE_EVENT_TY
 import { normalizeNextBtlPreferences } from './nextBtlPreferences.js'
 import { projectTimeToNextBtl, DEFAULT_NEXT_BTL_APPRECIATION, DEFAULT_NEXT_BTL_MAX_MONTHS, formatProjectionMonth } from './nextBtlProjection.js'
 import { acquisitionCosts, normalizeAcquisitionAssumptions } from './acquisitionEngine.js'
-import { companySettings, normalizeCompanyPortfolio, calculateMultiCompanyPortfolio } from './multiCompany.js'
+import { COMPANY_FINANCIAL_KEYS, companySettings, normalizeCompanyPortfolio, calculateMultiCompanyPortfolio, createPortfolioCompany, removeEmptyCompany, setPropertyCompany } from './multiCompany.js'
 import { validateAcquisitionSimulatorFields } from './lunaUiActions.js'
 import { applySimulatedVoids } from './voidSimulation.js'
 
@@ -64,6 +64,12 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
   'company.list',
   'company.get',
   'company.financial_summary',
+  'company.create',
+  'company.update',
+  'company.set_active',
+  'company.select',
+  'company.delete',
+  'property.set_company',
   'portfolio.batch',
   'property.context',
   'expense.filtered',
@@ -144,6 +150,7 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
 ]
 
 export const LUNA_DESTRUCTIVE_OPERATIONS = new Set([
+  'company.delete', 'property.set_company',
   'property.delete',
   'tenant.delete',
   'expense.delete',
@@ -294,7 +301,7 @@ const normalizeRate = (value) => {
 }
 
 const normalizeSettingsPatch = (data) => {
-  const patch = patchFrom(data, SETTINGS_FIELDS)
+  const patch = patchFrom(data, SETTINGS_FIELDS, { extra: ['company'] })
   for (const key of ['appreciationRate', 'rentGrowthRate', 'rateShock', 'managementRate']) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) patch[key] = normalizeRate(patch[key])
   }
@@ -315,8 +322,73 @@ const requiresConfirmation = (operation, confirmed, state, description) => {
   }
 }
 
-const listLineItems = (state, collection) => array(state.settings?.[collection])
-const findLineItem = (state, collection, target) => requireEntity(listLineItems(state, collection), target, collection === 'companyCosts' ? 'Company cost' : 'Extraction')
+// Company-scoped settings are stored on legal entities in modern portfolios.
+const hasCompanies = (state) => state.settings.accountType !== 'private' && Array.isArray(state.companies) && state.companies.length > 0
+const scopedCompany = (state, reference) => {
+  if (state.settings.accountType === 'private') {
+    if (clean(reference)) throw new Error('Company scope is unavailable for private landlords.')
+    return null
+  }
+  return companyRecord(state, reference)
+}
+const scopedSettings = (state, company) => hasCompanies(state) && company
+  ? companySettings(company, state.settings) : state.settings
+const saveCompanySettings = (state, company, patch) => {
+  if (!hasCompanies(state) || !company) {
+    state.settings = { ...state.settings, ...patch }
+    return
+  }
+  state.companies = state.companies.map((item) => item.id === company.id
+    ? { ...item, settings: { ...item.settings, ...patch } } : item)
+}
+const listLineItems = (state, collection, company) => array(scopedSettings(state, company || scopedCompany(state))?.[collection])
+const findLineItem = (state, collection, target, company) => requireEntity(listLineItems(state, collection, company), target, collection === 'companyCosts' ? 'Company cost' : 'Extraction')
+const scopedLabel = (company) => company ? ' for ' + company.name : ''
+const companyFields = new Set(['name', 'companyNumber', 'enabled'])
+const validateCompanyFields = (data) => {
+  const patch = patchFrom(data, companyFields)
+  if (hasOwn(patch, 'name') && (typeof patch.name !== 'string' || !patch.name.trim() || patch.name.length > 200)) throw new Error('Specify a valid company name.')
+  if (hasOwn(patch, 'name')) patch.name = patch.name.trim()
+  if (hasOwn(patch, 'companyNumber')) {
+    if (typeof patch.companyNumber !== 'string' || !/^(?:[A-Z0-9]{8})?$/i.test(patch.companyNumber.trim())) throw new Error('Company number must be eight letters/digits or empty.')
+    patch.companyNumber = patch.companyNumber.trim().toUpperCase()
+  }
+  if (hasOwn(patch, 'enabled') && typeof patch.enabled !== 'boolean') throw new Error('Company enabled must be true or false.')
+  return patch
+}
+const ensureUniqueCompany = (companies, patch, excludeId) => {
+  if (companies.some((item) => item.id !== excludeId && (
+    (patch.name && referenceKey(item.name) === referenceKey(patch.name))
+    || (patch.companyNumber && lower(item.companyNumber) === lower(patch.companyNumber))
+  ))) throw new Error('A company with that name or number already exists.')
+}
+const validateCompanyFinancialPatch = (patch) => {
+  for (const [key, value] of Object.entries(patch)) {
+    if (['closeInvestmentHoldingCompany', 'budgetedPropertyCostsTaxDeductible'].includes(key)) {
+      if (typeof value !== 'boolean') throw new Error('Invalid boolean company setting: ' + key)
+    } else if (['cashHeld', 'associatedCompanies', 'accountingPeriodMonths', 'augmentedProfitDistributions', 'propertyLossBroughtForward'].includes(key)) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1e12
+        || (key === 'associatedCompanies' && !Number.isInteger(value))
+        || (key === 'accountingPeriodMonths' && (!Number.isInteger(value) || value < 1 || value > 12))) throw new Error('Invalid numeric company setting: ' + key)
+    }
+  }
+  return patch
+}
+const lineItemFields = (data, collection) => {
+  const allowed = new Set(['name', 'amount', 'enabled', 'taxDeductible', ...(collection === 'companyCosts' ? ['monthsRemaining'] : [])])
+  const patch = patchFrom(data, allowed, { extra: ['company'] })
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'name') {
+      if (typeof value !== 'string' || !value.trim() || value.length > 200) throw new Error('Specify a valid line item name.')
+      patch.name = value.trim()
+    } else if (key === 'enabled' || key === 'taxDeductible') {
+      if (typeof value !== 'boolean') throw new Error('Invalid boolean line item field: ' + key)
+    } else if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1e12 || (key === 'monthsRemaining' && !Number.isInteger(value))) {
+      throw new Error('Invalid numeric line item field: ' + key)
+    }
+  }
+  return patch
+}
 
 
 const propertyFieldDefinitions = new Map(
@@ -505,8 +577,10 @@ const contextCollections = (state, target, data) => {
   if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw new Error('Context offset must be 0 to 100000.')
   const collections = Object.fromEntries(requested.map((key) => {
     if (key === 'notificationPreferences') return [key, state.notificationPreferences || {}]
-    const items = key === 'companyCosts' || key === 'extractions' ? listLineItems(state, key) : array(state[key])
-    const selected = property && key !== 'properties'
+    const isCompanyCollection = key === 'companyCosts' || key === 'extractions'
+    const company = isCompanyCollection ? scopedCompany(state, data.company || (property && hasCompanies(state) ? companyPortfolio(state).properties.find((item) => item.id === property.id)?.companyId : null)) : null
+    const items = isCompanyCollection ? listLineItems(state, key, company) : array(state[key])
+    const selected = isCompanyCollection ? items : property && key !== 'properties'
       ? items.filter((item) => key === 'expenses' ? linkedExpenses(state, property).includes(item)
         : key === 'contractors' ? array(item.propertyIds).includes(property.id)
         : item.propertyId === property.id || item.sourcePropertyId === property.id)
@@ -700,13 +774,14 @@ const listSummary = (state) => ({
   loans: state.loans.length,
   expenses: state.expenses.length,
   contractors: state.contractors.length,
-  cashHeld: Number(state.settings?.cashHeld || 0),
-  companyName: clean(state.settings?.companyName),
+  cashHeld: hasCompanies(state) ? companyPortfolio(state).companies.filter((item) => item.enabled !== false).reduce((total, item) => total + Number(item.settings.cashHeld || 0), 0) : Number(state.settings?.cashHeld || 0),
+  companyName: hasCompanies(state) ? companyRecord(state).name : clean(state.settings?.companyName),
   accountType: state.settings?.accountType || 'company',
 })
 
 const propertyIdentity = (property) => ({
   id: property.id,
+  ...(property.companyId ? { companyId: property.companyId } : {}),
   name: property.name || '',
   address: property.address || '',
   postcode: property.postcode || '',
@@ -782,6 +857,48 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     const company = companyRecord(state, target)
     return readResult(financialSummary(state, data, company.id))
   }
+  if (operation.startsWith('company.') && ['company.create', 'company.update', 'company.set_active', 'company.select', 'company.delete'].includes(operation)) {
+    if (state.settings.accountType === 'private') throw new Error('Company records are unavailable for private landlords.')
+    const normalized = companyPortfolio(state)
+    if (operation === 'company.create') {
+      const patch = validateCompanyFields({ ...data, name: data.name || target })
+      ensureUniqueCompany(normalized.companies, patch)
+      const company = { ...createPortfolioCompany(crypto.randomUUID(), patch.name), ...patch }
+      const next = { ...normalized, companies: [...normalized.companies, company], settings: { ...normalized.settings, activeCompanyId: company.id } }
+      return writeResult(next, 'Created company ' + company.name + '.', { entity: companyIdentity(company) })
+    }
+    const company = companyRecord(state, target)
+    if (operation === 'company.select') {
+      if (Object.keys(data).length) throw new Error('Company selection does not accept fields.')
+      return writeResult({ ...normalized, settings: { ...normalized.settings, activeCompanyId: company.id } }, 'Selected ' + company.name + '.', { entity: companyIdentity(company) })
+    }
+    if (operation === 'company.delete') {
+      if (Object.keys(data).length) throw new Error('Company deletion does not accept fields.')
+      // Validate eligibility before presenting a confirmation.
+      const next = removeEmptyCompany(normalized, company.id)
+      const pending = requiresConfirmation(operation, confirmed, state, 'remove empty company ' + company.name + ' and its company settings')
+      if (pending) return pending
+      if (next.settings.activeCompanyId === company.id) next.settings = { ...next.settings, activeCompanyId: next.companies[0].id }
+      return writeResult(next, 'Removed company ' + company.name + '.')
+    }
+    const patch = validateCompanyFields(data)
+    if (operation === 'company.set_active' && (Object.keys(patch).length !== 1 || !hasOwn(patch, 'enabled'))) throw new Error('Specify enabled true or false.')
+    ensureUniqueCompany(normalized.companies, patch, company.id)
+    const updated = { ...company, ...patch, ...(hasOwn(patch, 'companyNumber') && patch.companyNumber !== company.companyNumber ? { companyMatchedName: '' } : {}) }
+    return writeResult({ ...normalized, companies: normalized.companies.map((item) => item.id === company.id ? updated : item) }, 'Updated company ' + company.name + '.', { entity: companyIdentity(updated) })
+  }
+  if (operation === 'property.set_company') {
+    if (state.settings.accountType === 'private') throw new Error('Company ownership is unavailable for private landlords.')
+    if (Object.keys(data).length !== 1 || !clean(data.company)) throw new Error('Specify the destination company explicitly.')
+    const normalized = companyPortfolio(state)
+    const property = resolveProperty(normalized, target)
+    const destination = companyRecord(normalized, data.company)
+    if (property.companyId === destination.id) return readResult({ message: property.name + ' already belongs to ' + destination.name + '.', property: propertyIdentity(property) })
+    const source = normalized.companies.find((item) => item.id === property.companyId)
+    const pending = requiresConfirmation(operation, confirmed, state, 'change legal owner of ' + property.name + ' from ' + source.name + ' to ' + destination.name + ' (entity financial reports will change)')
+    if (pending) return pending
+    return writeResult(setPropertyCompany(normalized, property.id, destination.id), 'Reassigned ' + property.name + ' from ' + source.name + ' to ' + destination.name + '.', { propertyId: property.id, company: companyIdentity(destination) })
+  }
   if (operation === 'next_btl.calculate') return readResult(nextBtlCalculation(state, target, data, allowRealisticRelease))
   if (operation === 'acquisition.calculate') {
     const saved = target ? requireEntity(state.acquisitionScenarios, target, 'Acquisition', ['name']) : null
@@ -832,11 +949,11 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     const actions = data.actions
     if (!Array.isArray(actions) || actions.length < 1 || actions.length > 12) throw new Error('Batch must contain 1 to 12 actions.')
     if (actions.some((action) => !action || typeof action !== 'object' || action.operation === 'portfolio.batch'
-      || !LUNA_PHASE_ONE_OPERATIONS.includes(action.operation) || !/^(property|tenant|loan|expense|contractor|contractor_tag|settings|company_cost|extraction|timeline|acquisition|remortgage|performance_event|notification|next_btl)\.(create|update|delete|set_active|clone|duplicate|reorder|dismiss|snooze)$/.test(action.operation))) {
+      || !LUNA_PHASE_ONE_OPERATIONS.includes(action.operation) || !/^(property|company|tenant|loan|expense|contractor|contractor_tag|settings|company_cost|extraction|timeline|acquisition|remortgage|performance_event|notification|next_btl)\.(create|update|delete|set_active|set_company|select|clone|duplicate|reorder|dismiss|snooze)$/.test(action.operation))) {
       throw new Error('Unsupported operation in portfolio batch.')
     }
     if (!confirmed && actions.some((action) => LUNA_DESTRUCTIVE_OPERATIONS.has(action.operation))) {
-      return requiresConfirmation('property.delete', false, state, 'execute the batch containing deletions')
+      return requiresConfirmation('property.delete', false, state, 'execute the batch containing deletions or legal ownership changes')
     }
     let working = state
     const results = []
@@ -871,9 +988,9 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
   if (operation === 'loan.get') return readResult(requireEntity(state.loans, target, 'Loan', ['lender', 'mortgageNumber']))
   if (operation === 'contractor.list') return readResult(state.contractors)
   if (operation === 'contractor.get') return readResult(requireEntity(state.contractors, target, 'Contractor', ['name', 'companyName', 'email', 'phone']))
-  if (operation === 'settings.get') return readResult(state.settings)
-  if (operation === 'company_cost.list') return readResult(listLineItems(state, 'companyCosts'))
-  if (operation === 'extraction.list') return readResult(listLineItems(state, 'extractions'))
+  if (operation === 'settings.get') return readResult(scopedSettings(state, scopedCompany(state, target || data.company)))
+  if (operation === 'company_cost.list') return readResult(listLineItems(state, 'companyCosts', scopedCompany(state, data.company || target)))
+  if (operation === 'extraction.list') return readResult(listLineItems(state, 'extractions', scopedCompany(state, data.company || target)))
   if (operation === 'timeline.list') return readResult(state.propertyTimelineEvents)
   if (operation === 'performance_event.list') return readResult(state.performanceEvents)
   if (operation === 'acquisition.list') return readResult(state.acquisitionScenarios)
@@ -1018,7 +1135,9 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
 
   if (operation === 'property.create') {
     const name = clean(data.name) || `BTL${state.properties.length + 1}`
-    const property = { ...createBlankProperty(name), ...validatedPropertyPatch({ ...data, name }) }
+    const { company: companyReference, ...fields } = data
+    const company = scopedCompany(state, companyReference)
+    const property = { ...createBlankProperty(name), ...validatedPropertyPatch({ ...fields, name }), ...(hasCompanies(state) ? { companyId: company.id } : {}) }
     state.properties.push(property)
     return writeResult(state, `Created ${property.name}.`, { entity: property })
   }
@@ -1218,40 +1337,43 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
 
   if (operation === 'settings.update') {
     const patch = normalizeSettingsPatch(data)
-    state.settings = { ...state.settings, ...patch }
-    return writeResult(state, `Updated ${Object.keys(patch).join(', ') || 'portfolio settings'}.`, { settings: patch })
+    const company = scopedCompany(state, data.company || target)
+    const financial = validateCompanyFinancialPatch(Object.fromEntries(Object.entries(patch).filter(([key]) => COMPANY_FINANCIAL_KEYS.includes(key))))
+    const global = Object.fromEntries(Object.entries(patch).filter(([key]) => !COMPANY_FINANCIAL_KEYS.includes(key)))
+    if (!Object.keys(patch).length) throw new Error('Specify settings to update.')
+    if (hasCompanies(state) && hasOwn(global, 'companyName')) throw new Error('Use company.update to rename a company.')
+    if (data.company || target) {
+      if (Object.keys(global).length) throw new Error('Global settings are not company-specific; update them separately.')
+    }
+    state.settings = { ...state.settings, ...global }
+    saveCompanySettings(state, company, financial)
+    return writeResult(state, 'Updated ' + Object.keys(patch).join(', ') + scopedLabel(Object.keys(financial).length ? company : null) + '.', { settings: patch, ...(company && Object.keys(financial).length ? { company: companyIdentity(company) } : {}) })
   }
 
-  if (operation === 'company_cost.create' || operation === 'extraction.create') {
+  if (/^(company_cost|extraction)\.(create|update|delete)$/.test(operation)) {
     const collection = operation.startsWith('company_cost') ? 'companyCosts' : 'extractions'
-    const item = withId({
-      name: clean(data.name || target),
-      amount: Number.isFinite(Number(data.amount)) ? Number(data.amount) : 0,
-      enabled: data.enabled !== false,
-      taxDeductible: data.taxDeductible === true,
-      ...(collection === 'companyCosts' ? { monthsRemaining: Number.isFinite(Number(data.monthsRemaining)) ? Number(data.monthsRemaining) : 0 } : {}),
-    })
-    if (!item.name) throw new Error(`${collection === 'companyCosts' ? 'Company cost' : 'Extraction'} name is required.`)
-    state.settings[collection] = [...listLineItems(state, collection), item]
-    return writeResult(state, `Added ${item.name}.`, { entity: item })
-  }
-
-  if (operation === 'company_cost.update' || operation === 'extraction.update') {
-    const collection = operation.startsWith('company_cost') ? 'companyCosts' : 'extractions'
-    const previous = findLineItem(state, collection, target)
-    const allowed = new Set(['name', 'amount', 'enabled', 'taxDeductible', ...(collection === 'companyCosts' ? ['monthsRemaining'] : [])])
-    const item = { ...previous, ...patchFrom(data, allowed) }
-    state.settings[collection] = listLineItems(state, collection).map((candidate) => candidate.id === item.id ? item : candidate)
-    return writeResult(state, `Updated ${item.name}.`, { entity: item })
-  }
-
-  if (operation === 'company_cost.delete' || operation === 'extraction.delete') {
-    const collection = operation.startsWith('company_cost') ? 'companyCosts' : 'extractions'
-    const item = findLineItem(state, collection, target)
-    const pending = requiresConfirmation(operation, confirmed, state, `delete ${item.name}`)
+    const company = scopedCompany(state, data.company)
+    const existing = listLineItems(state, collection, company)
+    const verb = operation.split('.')[1]
+    if (verb === 'create') {
+      const patch = lineItemFields({ ...data, name: data.name || target }, collection)
+      const item = withId({ amount: 0, enabled: true, taxDeductible: false, ...(collection === 'companyCosts' ? { monthsRemaining: 0 } : {}), ...patch })
+      saveCompanySettings(state, company, { [collection]: [...existing, item] })
+      return writeResult(state, 'Added ' + item.name + scopedLabel(company) + '.', { entity: item, ...(company ? { company: companyIdentity(company) } : {}) })
+    }
+    const previous = findLineItem(state, collection, target, company)
+    if (verb === 'update') {
+      const patch = lineItemFields(data, collection)
+      if (!Object.keys(patch).length) throw new Error('Specify line item fields to update.')
+      const item = { ...previous, ...patch }
+      saveCompanySettings(state, company, { [collection]: existing.map((candidate) => candidate.id === item.id ? item : candidate) })
+      return writeResult(state, 'Updated ' + item.name + scopedLabel(company) + '.', { entity: item, ...(company ? { company: companyIdentity(company) } : {}) })
+    }
+    if (Object.keys(data).some((key) => key !== 'company')) throw new Error('Line item deletion accepts only company scope.')
+    const pending = requiresConfirmation(operation, confirmed, state, 'delete ' + previous.name + scopedLabel(company))
     if (pending) return pending
-    state.settings[collection] = listLineItems(state, collection).filter((candidate) => candidate.id !== item.id)
-    return writeResult(state, `Deleted ${item.name}.`)
+    saveCompanySettings(state, company, { [collection]: existing.filter((candidate) => candidate.id !== previous.id) })
+    return writeResult(state, 'Deleted ' + previous.name + scopedLabel(company) + '.')
   }
 
   if (operation === 'timeline.create') {
