@@ -3,6 +3,7 @@ import { ArrowRight, Check, Mic, RotateCcw, Sparkles, Square, X } from 'lucide-r
 import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
 import LunaMessageContent from './LunaMessageContent.jsx'
 import { safeLunaChatActions } from './lunaChatActions.js'
+import { buildLunaContinuationRequest, normalizeLunaContinuation } from './lunaContinuation.js'
 import {
   LUNA_GREETING,
   LUNA_HISTORY_MESSAGE_LIMIT,
@@ -35,6 +36,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState(() => initialMessages(userId))
   const [pending, setPending] = useState(null)
+  const continuingRef = useRef(false)
   const [working, setWorking] = useState(false)
   const [recording, setRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
@@ -123,6 +125,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
   }
 
   const startRecording = async () => {
+    if (pending?.kind === 'continuation') return
     if (recording) {
       stopRecording(false)
       return
@@ -178,7 +181,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
   const submit = async (event) => {
     event?.preventDefault?.()
     const text = input.trim()
-    if (!text || working || recording || transcribing) return
+    if (!text || working || recording || transcribing || pending?.kind === 'continuation') return
     const history = boundedLunaTurns(messages)
     const turn = userMessage(text, false)
     setInput('')
@@ -186,11 +189,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     setWorking(true)
     try {
       const result = await call({ message: text, history })
-      setMessages((current) => appendMessage(
-        current.map((message) => message.id === turn.id ? { ...message, persist: true } : message),
-        assistantMessage(result.message || 'Done.', !result.confirmation, safeLunaChatActions(result.chatActions, uiActionContext)),
-      ))
-      setPending(result.confirmation || null)
+      receiveResult(result, turn.id)
     } catch (error) {
       setMessages((current) => appendMessage(current, assistantMessage(error.message, false)))
     } finally {
@@ -198,13 +197,58 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     }
   }
 
+  const receiveResult = (result, completedTurnId) => {
+    const plan = normalizeLunaContinuation(result.continuation)
+    const reply = assistantMessage(result.message || 'Done.', !result.confirmation && !plan, safeLunaChatActions(result.chatActions, uiActionContext))
+    setMessages((current) => appendMessage(
+      current.map((message) => message.id === completedTurnId ? { ...message, persist: true } : message),
+      reply,
+    ))
+    // Confirmation and continuation are intentionally different. A continuation
+    // can only submit an ordinary user request; it cannot set confirmed=true.
+    setPending(result.confirmation || (plan ? { kind: 'continuation', plan, replyId: reply.id } : null))
+  }
+
+  const declineContinuation = () => {
+    if (working || pending?.kind !== 'continuation') return
+    setPending(null)
+    setMessages((current) => appendMessage(
+      appendMessage(current, userMessage('Decline continuation.')),
+      assistantMessage('Stopped. Any changes already saved remain saved. No further actions were taken.'),
+    ))
+  }
+
+  const continueApproved = async () => {
+    if (working || continuingRef.current || pending?.kind !== 'continuation') return
+    const message = buildLunaContinuationRequest(pending.plan)
+    if (!message) return
+    continuingRef.current = true
+    const replyId = pending.replyId
+    const history = boundedLunaTurns(messages)
+    const turn = userMessage('Approve and continue with the proposed steps.', false)
+    // Consume the button before sending. Do not automatically replay an
+    // approval after a network error; the server may have already saved data.
+    setPending(null)
+    setWorking(true)
+    setMessages((current) => appendMessage(current.map((item) => item.id === replyId ? { ...item, persist: true } : item), turn))
+    try {
+      const result = await call({ message, history })
+      receiveResult(result, turn.id)
+    } catch (error) {
+      setMessages((current) => appendMessage(current, assistantMessage(error.message + ' Review the current saved portfolio before requesting further changes.', false)))
+    } finally {
+      continuingRef.current = false
+      setWorking(false)
+    }
+  }
+
   const confirm = async () => {
+    if (pending?.kind === 'continuation') return continueApproved()
     if (!pending || working) return
     setWorking(true)
     try {
       const result = await call({ confirmation: pending })
-      setMessages((current) => appendMessage(current, assistantMessage(result.message || 'Done.')))
-      setPending(null)
+      receiveResult(result)
     } catch (error) {
       setMessages((current) => appendMessage(current, assistantMessage(error.message, false)))
     } finally {
@@ -260,9 +304,9 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
       {working && <div className="luna-message assistant muted">Working…</div>}
     </div>
     {pending && <div className="luna-confirm">
-      <span>This action changes or deletes stored data.</span>
-      <button type="button" className="primary-button" onClick={confirm} disabled={working}><Check size={15} /> Confirm</button>
-      <button type="button" className="secondary-button" onClick={() => setPending(null)} disabled={working}>Cancel</button>
+      <span>{pending.kind === 'continuation' ? 'Continue only with the proposed remaining steps?' : 'This action changes or deletes stored data.'}</span>
+      <button type="button" className="primary-button" onClick={confirm} disabled={working}><Check size={15} /> {pending.kind === 'continuation' ? 'Approve & continue' : 'Confirm'}</button>
+      <button type="button" className="secondary-button" onClick={pending.kind === 'continuation' ? declineContinuation : () => setPending(null)} disabled={working}>{pending.kind === 'continuation' ? 'Decline' : 'Cancel'}</button>
     </div>}
     <form className="luna-input" onSubmit={submit}>
       <BrainDrainNumericInput
@@ -271,6 +315,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
         placeholder="e.g. Add a £240 repair to BTL1 today"
         aria-label="Ask Luna"
         maxLength={3000}
+        disabled={pending?.kind === 'continuation'}
       />
       <button
         type="button"
@@ -279,11 +324,11 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
         aria-label={recording ? 'Stop voice input' : 'Start voice input'}
         aria-pressed={recording}
         title={recording ? 'Stop voice input' : 'Speak to Luna'}
-        disabled={working || transcribing}
+        disabled={working || transcribing || pending?.kind === 'continuation'}
       >
         {recording ? <Square size={16} /> : <Mic size={17} />}
       </button>
-      <button type="submit" className="primary-button" disabled={!input.trim() || working || recording || transcribing}>Send</button>
+      <button type="submit" className="primary-button" disabled={!input.trim() || working || recording || transcribing || pending?.kind === 'continuation'}>Send</button>
       {(recording || transcribing || voiceError) && <span className={`luna-voice-status${voiceError ? ' error' : ''}`} role="status">
         {voiceError || (recording ? 'Listening… tap stop when finished.' : 'Transcribing…')}
       </span>}
