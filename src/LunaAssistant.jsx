@@ -4,6 +4,7 @@ import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
 import LunaMessageContent from './LunaMessageContent.jsx'
 import { safeLunaChatActions } from './lunaChatActions.js'
 import { buildLunaContinuationRequest, normalizeLunaContinuation } from './lunaContinuation.js'
+import { sanitizeLunaUiContext } from './lunaUiActions.js'
 import {
   LUNA_GREETING,
   LUNA_HISTORY_MESSAGE_LIMIT,
@@ -70,7 +71,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
         authorization: `Bearer ${accessToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, uiContext: sanitizeLunaUiContext(uiActionContext, uiActionContext.properties) || undefined }),
     })
     const result = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(result.error || 'Luna could not complete that request.')

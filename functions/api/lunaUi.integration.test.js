@@ -92,3 +92,39 @@ describe('Luna UI action integration at the mocked model boundary', () => {
     expect(fetchMock.mock.calls.some(([url, options]) => String(url).includes('/rest/v1/portfolio_states') && options?.method === 'POST')).toBe(false)
   })
 })
+
+
+describe('Luna chained simulated-view actions', () => {
+  it('returns the updated temporary view to the next tool round without a database write', async () => {
+    let round = 0
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?') && !options.method) return Response.json([{ portfolio: fixturePortfolio }])
+      if (href.endsWith('/responses')) {
+        const request = JSON.parse(options.body)
+        switch (round++) {
+          case 0: return Response.json(functionResponse({ operation: 'void.set', workspace: 'overview', target: 'BTL1', data: { enabled: true } }))
+          case 1: return Response.json(functionResponse({ operation: 'view.get', workspace: 'overview', target: null, data: null }))
+          default:
+            expect(JSON.parse(request.input.at(-1).output).context.voidPropertyIds).toEqual(['fixture-property-1'])
+            return Response.json(messageResponse('BTL1 temporarily voided.'))
+        }
+      }
+      throw new Error('Unexpected persistence: ' + href)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const response = await onRequestPost({
+      request: new Request('https://portfolio.test/api/luna', {
+        method: 'POST', headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' },
+        body: JSON.stringify({ message: 'Simulate BTL1 empty and check the current view.', uiContext: { voidPropertyIds: [] } }),
+      }),
+      env: { SUPABASE_URL: 'https://supabase.test', SUPABASE_PUBLISHABLE_KEY: 'test-key', OPENAI_API_KEY: 'test-openai-key' },
+    })
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body.changed).toBe(false)
+    expect(body.uiActions).toEqual([{ type: 'set_simulated_void', propertyIds: ['fixture-property-1'], enabled: true }])
+    expect(body.portfolio).toBeNull()
+  })
+})

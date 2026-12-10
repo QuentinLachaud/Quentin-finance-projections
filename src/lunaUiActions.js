@@ -1,3 +1,5 @@
+import { accentOptions } from './preferences.js'
+
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
 const exactKeys = (value, allowed) => Object.keys(value).every((key) => allowed.includes(key))
@@ -16,6 +18,7 @@ export const LUNA_WORKSPACES = Object.freeze({
   acquisition: 'Acquisition Simulator',
   remortgage: 'Remortgage Simulator',
   compliance: 'Compliance',
+  companies: 'Companies',
   company_summary: 'Company Financial Summary',
   companies_house: 'Companies House',
   credentials: 'IDs & Credentials',
@@ -36,7 +39,7 @@ export const LUNA_PROPERTY_WORKSPACES = Object.freeze([
   'compliance',
 ])
 
-const companyOnlyWorkspaces = new Set(['company_summary', 'companies_house'])
+const companyOnlyWorkspaces = new Set(['companies', 'company_summary', 'companies_house'])
 const propertyWorkspaces = new Set(LUNA_PROPERTY_WORKSPACES)
 
 export const ACQUISITION_SIMULATOR_FIELDS = Object.freeze([
@@ -87,15 +90,74 @@ export function validateAcquisitionSimulatorFields(rawFields) {
   for (const key of ['preserveBuffer', 'includeExtraction', 'includeRentGrowth', 'mortgageFeeAddedToLoan']) {
     if (key in fields && typeof fields[key] !== 'boolean') throw new Error(`Invalid acquisition simulator field: ${key}`)
   }
-  if ('jurisdiction' in fields && !['scotland', 'england-ni'].includes(fields.jurisdiction)) {
+  if ('jurisdiction' in fields && !['scotland', 'england-ni', 'wales'].includes(fields.jurisdiction)) {
     throw new Error('Invalid acquisition simulator field: jurisdiction')
   }
   return fields
 }
 
+const VIEW_KEYS = ['theme', 'accent', 'advancedPropertyView', 'propertySearch', 'notificationsOpen']
+export function validateLunaViewFields(fields) {
+  if (!isRecord(fields) || !Object.keys(fields).length || !exactKeys(fields, VIEW_KEYS)) throw new Error('Unsupported Luna view preferences.')
+  for (const [key, value] of Object.entries(fields)) {
+    if (key === 'theme' && !['dark', 'light'].includes(value)) throw new Error('Invalid theme.')
+    if (key === 'accent' && !accentOptions.some((option) => option.id === value)) throw new Error('Invalid accent.')
+    if (['advancedPropertyView', 'notificationsOpen'].includes(key) && typeof value !== 'boolean') throw new Error('Invalid view flag: ' + key)
+    if (key === 'propertySearch' && (typeof value !== 'string' || value.length > 200)) throw new Error('Invalid property search.')
+  }
+  return { ...fields }
+}
+
+// Only actual presentation state, never the user's portfolio, credentials or
+// arbitrary text fields from the application. IDs must exist in the live state.
+export function sanitizeLunaUiContext(raw, properties = null) {
+  if (!isRecord(raw)) return null
+  const result = {}
+  if (Array.isArray(raw.voidPropertyIds)) {
+    const ids = new Set(Array.isArray(properties) ? properties.map((item) => String(item.id)) : [])
+    result.voidPropertyIds = [...new Set(raw.voidPropertyIds.filter((id) => typeof id === 'string' && id.length <= 200 && (!Array.isArray(properties) || ids.has(id))))].slice(0, 100)
+  }
+  for (const key of VIEW_KEYS) {
+    if (!Object.hasOwn(raw, key)) continue
+    try { Object.assign(result, validateLunaViewFields({ [key]: raw[key] })) } catch { /* ignore malformed client preference */ }
+  }
+  return Object.keys(result).length ? result : null
+}
+export function applyLunaUiContextActions(context, actions) {
+  const next = { ...(context || {}) }
+  for (const action of actions) {
+    if (action.type === 'set_simulated_void') {
+      if (!Array.isArray(next.voidPropertyIds)) continue // cannot infer unrelated toggles
+      const ids = new Set(next.voidPropertyIds)
+      for (const id of action.propertyIds) action.enabled ? ids.add(id) : ids.delete(id)
+      next.voidPropertyIds = [...ids]
+    }
+    if (action.type === 'clear_simulated_voids') next.voidPropertyIds = []
+    if (action.type === 'set_view_preferences') Object.assign(next, action.fields)
+  }
+  return Object.keys(next).length ? next : null
+}
+
 export function validateClientUiAction(rawAction, context = {}) {
   if (!isRecord(rawAction) || typeof rawAction.type !== 'string') throw new Error('Invalid Luna UI action.')
 
+  if (rawAction.type === 'set_simulated_void') {
+    if (!exactKeys(rawAction, ['type', 'propertyIds', 'enabled']) || typeof rawAction.enabled !== 'boolean'
+      || !Array.isArray(rawAction.propertyIds) || !rawAction.propertyIds.length || rawAction.propertyIds.length > 100
+      || rawAction.propertyIds.some((id) => typeof id !== 'string' || !id.trim() || id.length > 200
+        || (Array.isArray(context.properties) && !context.properties.some((item) => String(item.id) === id)))) {
+      throw new Error('Invalid simulated void selection.')
+    }
+    return { type: 'set_simulated_void', propertyIds: [...new Set(rawAction.propertyIds)], enabled: rawAction.enabled }
+  }
+  if (rawAction.type === 'clear_simulated_voids') {
+    if (!exactKeys(rawAction, ['type'])) throw new Error('Invalid clear void action.')
+    return { type: 'clear_simulated_voids' }
+  }
+  if (rawAction.type === 'set_view_preferences') {
+    if (!exactKeys(rawAction, ['type', 'fields'])) throw new Error('Invalid view preference action.')
+    return { type: 'set_view_preferences', fields: validateLunaViewFields(rawAction.fields) }
+  }
   if (rawAction.type === 'navigate') {
     if (!exactKeys(rawAction, ['type', 'workspace']) || !LUNA_WORKSPACE_IDS.includes(rawAction.workspace)) {
       throw new Error('Unsupported Luna workspace.')
@@ -158,6 +220,9 @@ export function dispatchClientUiActions(rawActions, context = {}, handlers = {})
     }
 
     accepted.push(action)
+    if (action.type === 'set_simulated_void') handlers.setSimulatedVoid?.(action.propertyIds, action.enabled)
+    if (action.type === 'clear_simulated_voids') handlers.clearSimulatedVoids?.()
+    if (action.type === 'set_view_preferences') handlers.setViewPreferences?.(action.fields)
     if (action.type === 'navigate') handlers.navigateWorkspace?.(action.workspace)
     if (action.type === 'open_entity') handlers.openEntity?.(action)
     if (action.type === 'set_form_fields') {
