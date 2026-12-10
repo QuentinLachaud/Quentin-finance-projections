@@ -5,6 +5,7 @@ import { sanitizeLunaUiContext, applyLunaUiContextActions } from '../../src/luna
 import { answerDeterministicPortfolioQuestion } from '../../src/lunaDeterministicAnswers.js'
 import { chatActionsForPortfolioResult, mergeLunaChatActions } from '../../src/lunaChatActions.js'
 import { LUNA_ACTION_LIMIT, parseLunaCheckpoint, normalizeLunaContinuation } from '../../src/lunaContinuation.js'
+import { createLunaUsage } from '../../src/lunaUsage.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -471,6 +472,14 @@ export async function onRequestGet({ request, env }) {
 }
 
 export async function onRequestPost({ request, env }) {
+  const usage = createLunaUsage()
+  const respond = (body, status = 'complete', httpStatus = 200) => json({ ...body, usage: usage.snapshot(status) }, httpStatus)
+  const modelResponse = async (input, options) => {
+    usage.started()
+    const response = await openAIResponse(env, input, options)
+    usage.record(response.usage)
+    return response
+  }
   try {
     const user = await authenticateUser(request, env)
     if (!user) return json({ error: 'Your session could not be verified.' }, 401)
@@ -492,7 +501,7 @@ export async function onRequestPost({ request, env }) {
     const input = buildConversationInput(body.history, message)
     const deterministicAnswer = answerDeterministicPortfolioQuestion(portfolio, message)
     if (deterministicAnswer) {
-      return json({
+      return respond({
         message: deterministicAnswer.message,
         changed: false,
         portfolio: null,
@@ -503,10 +512,10 @@ export async function onRequestPost({ request, env }) {
 
     const rejectedCalls = new Set()
     const completedWrites = []
-    const partialResponse = (reason) => json({
+    const partialResponse = (reason) => respond({
       message: 'Saved changes: ' + completedWrites.join(' ') + ' Remaining request not completed: ' + reason,
       changed: true, portfolio, updatedAt: revision, uiActions, chatActions,
-    })
+    }, 'partial')
     const rejectCall = (call, error) => {
       const fingerprint = call.name + ':' + call.arguments
       if (rejectedCalls.has(fingerprint)) throw error
@@ -523,7 +532,7 @@ export async function onRequestPost({ request, env }) {
     }
     try {
     for (let step = 0; step < LUNA_ACTION_LIMIT; step += 1) {
-      const response = await openAIResponse(env, input)
+      const response = await modelResponse(input)
       const outputs = Array.isArray(response.output) ? response.output : []
       input.push(...outputs)
       const calls = outputs.filter((item) => item.type === 'function_call')
@@ -531,7 +540,7 @@ export async function onRequestPost({ request, env }) {
       if (!calls.length) {
         const messageText = responseText(response)
         if (!messageText) throw new Error('Luna returned no answer.')
-        return json({ message: messageText, changed, portfolio: changed ? portfolio : null, updatedAt: changed ? revision : null, uiActions, chatActions })
+        return respond({ message: messageText, changed, portfolio: changed ? portfolio : null, updatedAt: changed ? revision : null, uiActions, chatActions })
       }
 
       for (const call of calls) {
@@ -580,7 +589,7 @@ export async function onRequestPost({ request, env }) {
           )
         }
         if (result.confirmationRequired) {
-          return json({
+          return respond({
             message: result.confirmationPrompt,
             changed,
             portfolio: changed ? portfolio : null,
@@ -588,7 +597,7 @@ export async function onRequestPost({ request, env }) {
             chatActions,
             confirmation: { name: call.name, arguments: args },
             updatedAt: changed ? revision : null,
-          })
+          }, 'confirmation')
         }
 
         if (result.mutated) {
@@ -625,7 +634,7 @@ export async function onRequestPost({ request, env }) {
     const stageResult = { changed, portfolio: changed ? portfolio : null, updatedAt: changed ? revision : null, uiActions, chatActions }
     let checkpoint
     try {
-      const response = await openAIResponse(env, input, { checkpoint: true })
+      const response = await modelResponse(input, { checkpoint: true })
       if (!(response.output || []).some((item) => item.type === 'function_call')) {
         checkpoint = parseLunaCheckpoint(responseText(response))
       }
@@ -633,23 +642,23 @@ export async function onRequestPost({ request, env }) {
       // The planning call is best-effort. A provider failure must never hide
       // already-saved state or fabricate an actionable continuation.
     }
-    if (!checkpoint) return json({
+    if (!checkpoint) return respond({
       ...stageResult,
       message: savedProgress + '\n\nI paused at the action limit but could not generate a reliable remaining plan. No further actions were taken. Review the saved progress before asking me to continue.',
-    })
-    if (checkpoint.status !== 'continue') return json({
+    }, 'partial')
+    if (checkpoint.status !== 'continue') return respond({
       ...stageResult,
       message: (changed ? savedProgress + '\n\n' : '') + checkpoint.summary,
-    })
+    }, checkpoint.status === 'complete' ? 'complete' : 'clarification')
     const context = (checkpoint.summary + '\n' + savedProgress).slice(0, 1000)
     const continuation = normalizeLunaContinuation({ context, steps: checkpoint.steps })
-    return json({
+    return respond({
       ...stageResult,
       message: 'I have paused before taking further actions.\n\n' + savedProgress + '\n\n' + checkpoint.summary
         + '\n\n**Proposed remaining steps**\n' + checkpoint.steps.map((item, index) => (index + 1) + '. ' + item).join('\n')
         + '\n\nApprove to continue with these steps, or decline to stop. Already saved changes will remain saved.',
       continuation,
-    })
+    }, 'paused')
     } catch (error) {
       // Never invite a replay of already committed writes after a later error.
       // Persistence errors and upstream failures are not recoverable tool errors.
@@ -657,9 +666,9 @@ export async function onRequestPost({ request, env }) {
       throw error
     }
   } catch (error) {
-    return json(
+    return respond(
       { error: error.message || 'Luna is temporarily unavailable.', code: error.code, diagnosis: error.diagnosis },
-      error.status >= 400 && error.status < 600 ? error.status : 500,
+      'error', error.status >= 400 && error.status < 600 ? error.status : 500,
     )
   }
 }

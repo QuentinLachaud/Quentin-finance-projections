@@ -429,3 +429,49 @@ describe('Luna action-limit continuation UI', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
+
+
+describe('Luna usage and checkpoint memory', () => {
+  it('preserves saved progress through decline and reload without restoring the approval', async () => {
+    const plan = { context: 'BTL1 rent saved at £1,100.', steps: ['Update factors to £105.'] }
+    const fetchMock = vi.fn(async () => Response.json({
+      message: 'Proposed remaining steps: Update factors to £105.',
+      continuation: plan, usage: { modelCalls: 9, reportedCalls: 9, inputTokens: 3000, outputTokens: 300, cachedInputTokens: 2000, status: 'paused' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderLuna()
+    await click(host.querySelector('[aria-label="Ask Luna"]'))
+    type(host.querySelector('[aria-label="Ask Luna"]'), 'Change rent and factors')
+    await click(host.querySelector('.luna-input button[type="submit"]'))
+    expect(host.textContent).toContain('9 model calls')
+    expect(host.textContent).toContain('3,000 input / 300 output tokens')
+    const stored = JSON.parse(window.sessionStorage.getItem(lunaConversationStorageKey('user-a')))
+    expect(stored.at(-1).text).toContain('BTL1 rent saved at £1,100.')
+    expect(stored.at(-1).text).not.toContain('Update factors to £105.')
+    await click(host.querySelector('.luna-confirm .secondary-button'))
+    const declined = JSON.parse(window.sessionStorage.getItem(lunaConversationStorageKey('user-a')))
+    expect(declined.some(item => item.text === 'Decline continuation.')).toBe(true)
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('retains the actual approved step in later conversation context', async () => {
+    const requests = []
+    const responses = [
+      { message: 'Remaining: update factors.', continuation: { context: 'Rent saved.', steps: ['Set BTL1 factors to £105.'] } },
+      { message: 'Factors updated.' },
+      { message: '£105.' },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+      requests.push(JSON.parse(options.body))
+      return Response.json(responses.shift())
+    }))
+    renderLuna()
+    await click(host.querySelector('[aria-label="Ask Luna"]'))
+    type(host.querySelector('[aria-label="Ask Luna"]'), 'Update rent and factors')
+    await click(host.querySelector('.luna-input button[type="submit"]'))
+    await click(host.querySelector('.luna-confirm .primary-button'))
+    type(host.querySelector('[aria-label="Ask Luna"]'), 'What amount did you use?')
+    await click(host.querySelector('.luna-input button[type="submit"]'))
+    expect(requests[2].history.some(item => item.role === 'user' && item.text.includes('Set BTL1 factors to £105.'))).toBe(true)
+  })
+})

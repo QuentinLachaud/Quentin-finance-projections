@@ -255,3 +255,24 @@ describe('Luna approved continuation checkpoints', () => {
     expect(body.confirmation.arguments.operation).toBe('property.delete')
   })
 })
+
+
+describe('Luna actual provider usage', () => {
+  it('reports zero model calls for a deterministic read and aggregates measured model tokens for a multi-round request', async () => {
+    let round = 0
+    const fetchMock = vi.fn(async (url) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?')) return Response.json([{ portfolio: base(), updated_at: '2026-10-10T10:00:00Z' }])
+      if (href.endsWith('/responses')) {
+        const response = round++ === 0 ? call('property.get', 'BTL1', null) : answer('Here is the portfolio context.')
+        return Response.json({ ...response, usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 50 } } })
+      }
+      throw new Error('Unexpected request')
+    })
+    const deterministic = await run(fetchMock, 'What is BTL1 rent?')
+    expect(deterministic.body.usage).toMatchObject({ modelCalls: 0, inputTokens: 0, outputTokens: 0, status: 'complete' })
+    const model = await run(fetchMock, 'Review all relevant portfolio context')
+    expect(model.body.usage).toEqual({ modelCalls: 2, reportedCalls: 2, inputTokens: 200, outputTokens: 40, cachedInputTokens: 100, status: 'complete' })
+  })
+})
