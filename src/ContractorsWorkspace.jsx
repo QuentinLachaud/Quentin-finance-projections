@@ -1,13 +1,14 @@
+import './contractorStatusCards.css'
 import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
 import React, { useEffect, useMemo, useState } from 'react'
 import {
-  Check, ChevronDown, ChevronUp, Droplets, Flame, Hammer, HardHat, KeyRound,
+  Ban, Star, Check, ChevronDown, ChevronUp, Droplets, Flame, Hammer, HardHat, KeyRound,
   Mail, Paintbrush, Pencil, Phone, Plug, Plus, ShieldCheck, Trash2, Wrench, Zap,
 } from 'lucide-react'
 import DeleteConfirmDialog from './DeleteConfirmDialog.jsx'
 import ContractorDocumentsSlot from './ContractorDocumentsSlot.jsx'
 import {
-  COMMON_TRADES, createBlankContractor, contractorDisplayName, filterContractors,
+  COMMON_TRADES, createBlankContractor, contractorDisplayName, contractorStatus, groupContractors, toggleContractorStatus,
   normalizeContractor, normalizeContractorTags,
 } from './contractors.js'
 
@@ -43,6 +44,19 @@ function TagChip({ tag, selected = false, onClick = null }) {
   return <button type="button" className={className} aria-pressed={selected} onClick={onClick}><Icon size={13} />{tag.label}{selected && <span className="contractor-tag-selected-mark" aria-hidden="true"><Check size={10} /></span>}</button>
 }
 
+function ContractorStatusControls({ contractor, onChange }) {
+  const status = contractorStatus(contractor)
+  const name = contractorDisplayName(contractor)
+  const starred = status === 'starred'
+  const blacklisted = status === 'blacklisted'
+  const starLabel = starred ? `Unstar ${name}` : `Star ${name}`
+  const blacklistLabel = blacklisted ? `Restore ${name} from blacklist` : `Blacklist ${name}`
+  return <div className="contractor-status-controls">
+    <button type="button" className={`contractor-status-star${starred ? ' is-selected' : ''}`} aria-label={starLabel} title={blacklisted ? 'Restore contractor before starring' : starLabel} aria-pressed={starred} disabled={blacklisted} onClick={() => onChange(toggleContractorStatus(contractor, 'starred'))}><Star size={16} fill={starred ? 'currentColor' : 'none'} /></button>
+    {!starred && <button type="button" className={`contractor-status-ban${blacklisted ? ' is-selected' : ''}`} aria-label={blacklistLabel} title={blacklistLabel} aria-pressed={blacklisted} onClick={() => onChange(toggleContractorStatus(contractor, 'blacklisted'))}><Ban size={16} /></button>}
+  </div>
+}
+
 export function ContractorEditor({ contractor, properties, tags, documents = [], onOpenDocuments = null, onSave, onCancel }) {
   const [draft, setDraft] = useState(() => normalizeContractor(contractor, properties, tags))
   const update = (patch) => setDraft((current) => ({ ...current, ...patch }))
@@ -61,6 +75,10 @@ export function ContractorEditor({ contractor, properties, tags, documents = [],
   }
 
   return <div className="contractor-editor">
+    <div className="contractor-editor-status">
+      <span>{draft.status === 'starred' ? 'Starred contractor' : draft.status === 'blacklisted' ? 'Blacklisted contractor' : 'Contractor status'}</span>
+      <ContractorStatusControls contractor={draft} onChange={(status) => update({ status })} />
+    </div>
     <div className="contractor-editor-grid">
       <label><span>Name</span><BrainDrainNumericInput value={draft.name} onChange={(event) => update({ name: event.target.value })} autoComplete="name" placeholder="e.g. Sam Smith" /></label>
       <label><span>Company <small>optional</small></span><BrainDrainNumericInput value={draft.companyName} onChange={(event) => update({ companyName: event.target.value })} autoComplete="organization" placeholder="e.g. Smith Gas Ltd" /></label>
@@ -111,42 +129,53 @@ export function ContractorEditor({ contractor, properties, tags, documents = [],
   </div>
 }
 
-function ContractorCard({ contractor, propertiesById, tagsById, onEdit, onDelete }) {
+function ContractorCard({ contractor, propertiesById, tagsById, onEdit, onDelete, onStatusChange }) {
   const [expanded, setExpanded] = useState(false)
   const linkedProperties = contractor.propertyIds.map((id) => propertiesById.get(id)).filter(Boolean)
   const selectedTags = contractor.tagIds.map((id) => tagsById.get(id)).filter(Boolean)
 
-  return <article className="contractor-card">
+  const status = contractorStatus(contractor)
+  const name = contractorDisplayName(contractor)
+  const propertyNames = linkedProperties.length ? linkedProperties.map((property) => property.name || 'BTL').join(' · ') : 'Unassigned'
+  return <article className={`contractor-card is-${status}`}>
     <div className="contractor-card-head">
       <div className="contractor-card-identity">
-        <strong>{contractorDisplayName(contractor)}</strong>
-        {contractor.companyName && <small>{contractor.companyName}</small>}
+        <strong title={name}>{name}</strong>
+        <small title={contractor.companyName || undefined}>{contractor.companyName || '\u00a0'}</small>
       </div>
       <div className="contractor-card-actions">
-        <button type="button" aria-label={`Edit ${contractorDisplayName(contractor)}`} onClick={onEdit}><Pencil size={15} /></button>
-        <button type="button" aria-label={`Delete ${contractorDisplayName(contractor)}`} onClick={onDelete}><Trash2 size={15} /></button>
+        <ContractorStatusControls contractor={contractor} onChange={onStatusChange} />
+        <div className="contractor-card-management">
+          <button type="button" aria-label={`Edit ${name}`} title={`Edit ${name}`} onClick={onEdit}><Pencil size={15} /></button>
+          <button type="button" aria-label={`Delete ${name}`} title={`Delete ${name}`} onClick={onDelete}><Trash2 size={15} /></button>
+        </div>
       </div>
     </div>
 
-    <div className="contractor-card-trade">{contractor.trade || 'Trade not set'}</div>
-    {selectedTags.length > 0 && <div className="contractor-card-tags">{selectedTags.map((tag) => <TagChip key={tag.id} tag={tag} />)}</div>}
-
-    <div className="contractor-card-contact">
-      <a href={phoneHref(contractor.phone)}><Phone size={14} /><span>{contractor.phone || 'No phone'}</span></a>
-      {contractor.email && <a href={`mailto:${contractor.email}`}><Mail size={14} /><span>{contractor.email}</span></a>}
-    </div>
-
-    <div className="contractor-card-meta">
-      <div><small>Properties</small><strong>{linkedProperties.length ? linkedProperties.map((property) => property.name || 'BTL').join(' · ') : 'Unassigned'}</strong></div>
-      <div><small>Last job</small><strong>{monthYearLabel(contractor)}</strong></div>
-    </div>
-
-    {(contractor.notes || contractor.companyName || contractor.email) && <>
-      <button type="button" className="contractor-card-expand" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
-        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {expanded ? 'Less' : 'Details'}
-      </button>
-      {expanded && <div className="contractor-card-details">{contractor.notes && <p>{contractor.notes}</p>}</div>}
-    </>}
+    {expanded ? <div className="contractor-card-details" tabIndex={0} aria-label={`Details for ${name}`}>
+      <strong>{name}</strong>
+      {contractor.companyName && <div>{contractor.companyName}</div>}
+      <div>{contractor.trade || 'Trade not set'}</div>
+      {selectedTags.length > 0 && <div className="contractor-tag-picker">{selectedTags.map((tag) => <TagChip key={tag.id} tag={tag} />)}</div>}
+      <div>{propertyNames} · {monthYearLabel(contractor)}</div>
+      {contractor.phone && <div><a href={phoneHref(contractor.phone)}>{contractor.phone}</a></div>}
+      {contractor.email && <div><a href={`mailto:${contractor.email}`}>{contractor.email}</a></div>}
+      <p>{contractor.notes || 'No notes recorded.'}</p>
+    </div> : <div className="contractor-card-summary">
+      <div className="contractor-card-trade" title={contractor.trade || undefined}>{contractor.trade || 'Trade not set'}</div>
+      <div className="contractor-card-tags">{selectedTags.map((tag) => <TagChip key={tag.id} tag={tag} />)}</div>
+      <div className="contractor-card-contact">
+        {contractor.phone ? <a href={phoneHref(contractor.phone)} title={contractor.phone}><Phone size={14} /><span>{contractor.phone}</span></a> : <span className="contractor-missing-contact"><Phone size={14} />No phone</span>}
+        {contractor.email ? <a href={`mailto:${contractor.email}`} title={contractor.email}><Mail size={14} /><span>{contractor.email}</span></a> : <span className="contractor-missing-contact"><Mail size={14} />No email</span>}
+      </div>
+      <div className="contractor-card-meta">
+        <div><small>Properties</small><strong title={propertyNames}>{propertyNames}</strong></div>
+        <div><small>Last job</small><strong>{monthYearLabel(contractor)}</strong></div>
+      </div>
+    </div>}
+    <button type="button" className="contractor-card-expand" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
+      {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {expanded ? 'Less' : 'Details'}
+    </button>
   </article>
 }
 
@@ -160,7 +189,7 @@ export default function ContractorsWorkspace({ contractors = [], contractorTags 
   const propertiesById = useMemo(() => new Map(properties.map((property) => [property.id, property])), [properties])
   const tagsById = useMemo(() => new Map(tags.map((tag) => [tag.id, tag])), [tags])
   const availableTrades = useMemo(() => [...new Set(contractors.map((contractor) => contractor.trade).filter(Boolean))].sort(), [contractors])
-  const visible = useMemo(() => filterContractors(contractors, { propertyId: propertyFilter, trade: tradeFilter, sort }), [contractors, propertyFilter, tradeFilter, sort])
+  const { active, blacklisted } = useMemo(() => groupContractors(contractors, { propertyId: propertyFilter, trade: tradeFilter, sort }), [contractors, propertyFilter, tradeFilter, sort])
 
   useEffect(() => {
     const propertyId = selectionRequest?.propertyId
@@ -171,6 +200,16 @@ export default function ContractorsWorkspace({ contractors = [], contractorTags 
     onSave(normalizeContractor(draft, properties, tags))
     setEditor(null)
   }
+
+  const renderCard = (contractor) => <ContractorCard
+    key={contractor.id}
+    contractor={contractor}
+    propertiesById={propertiesById}
+    tagsById={tagsById}
+    onEdit={() => setEditor({ ...contractor })}
+    onDelete={() => setDeleteTarget(contractor)}
+    onStatusChange={(status) => onSave(normalizeContractor({ ...contractor, status }, properties, tags))}
+  />
 
   return <div className="contractors-workspace">
     <div className="contractors-toolbar">
@@ -186,16 +225,14 @@ export default function ContractorsWorkspace({ contractors = [], contractorTags 
 
     {!contractors.length && !editor && <div className="contractors-empty"><Wrench size={22} /><strong>No contractors yet</strong><button type="button" className="primary-button" onClick={() => setEditor(createBlankContractor())}><Plus size={15} /> Add contractor</button></div>}
 
-    {contractors.length > 0 && !visible.length && <div className="contractors-empty is-filtered"><strong>No matching contractors</strong><p>Change the BTL or trade filter to see more contacts.</p></div>}
+    {contractors.length > 0 && !active.length && !blacklisted.length && <div className="contractors-empty is-filtered"><strong>No matching contractors</strong><p>Change the BTL or trade filter to see more contacts.</p></div>}
 
-    {visible.length > 0 && <div className="contractor-card-grid">{visible.map((contractor) => <ContractorCard
-      key={contractor.id}
-      contractor={contractor}
-      propertiesById={propertiesById}
-      tagsById={tagsById}
-      onEdit={() => setEditor({ ...contractor })}
-      onDelete={() => setDeleteTarget(contractor)}
-    />)}</div>}
+    {active.length > 0 && <div className="contractor-card-grid">{active.map(renderCard)}</div>}
+    {!active.length && blacklisted.length > 0 && <div className="contractors-empty is-filtered"><strong>No active contractors</strong><p>Expand the blacklist to restore a contractor.</p></div>}
+    {blacklisted.length > 0 && <details className="contractor-blacklist">
+      <summary><Ban size={16} /><strong>Blacklisted contractors</strong><span className="contractor-blacklist-count">{blacklisted.length}</span><ChevronDown className="contractor-blacklist-chevron" size={16} /></summary>
+      <div className="contractor-card-grid">{blacklisted.map(renderCard)}</div>
+    </details>}
 
     {deleteTarget && <DeleteConfirmDialog
       title="Delete contractor?"
