@@ -148,3 +148,27 @@ describe('Luna phase-one portfolio capabilities', () => {
     expect(summary.components).toMatchObject({ rent: 1500, mortgagePayment: 500, management: 150 })
   })
 })
+
+describe('Luna advisory entity matching', () => {
+  it('suggests typos without silently changing the property', () => {
+    const state = { properties: [{ id: '1', name: 'Rutland Court' }], settings: {} }
+    try {
+      executePortfolioAction(state, { operation: 'property.update', target: 'Rutland Cort', data: { rent: 1100 } })
+      throw new Error('Unexpected success')
+    } catch (error) {
+      expect(error.code).toBe('unresolved_entity')
+      expect(error.candidates).toEqual(['Rutland Court'])
+    }
+    expect(state.properties[0].rent).toBeUndefined()
+  })
+  it('never suggests a different numbered property as a typo correction', () => {
+    const state = { properties: [{ id: 'one', name: 'BTL1' }], settings: {} }
+    try {
+      executePortfolioAction(state, { operation: 'property.get', target: 'BTL2' })
+      throw new Error('Unexpected success')
+    } catch (error) {
+      expect(error.code).toBe('unresolved_entity')
+      expect(error.candidates).toEqual([])
+    }
+  })
+})

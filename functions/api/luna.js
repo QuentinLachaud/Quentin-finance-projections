@@ -350,6 +350,9 @@ const instructions = [
   'Treat each new request independently when choosing a tool. Do not repeat an earlier tool choice when the current request clearly asks for a different fact.',
   'When a property reference is supplied, resolve the property first: rent uses property.get, loans use property.loans, tenants use property.tenants, and net monthly income uses property.financial_summary.',
   'Prefer a read operation before asking a clarification when an existing entity can be resolved from a name or description.',
+  'Interpret typos, abbreviations, case, shorthand amounts, relative dates and conversational follow-ups semantically. If a target is uncertain, ask one precise clarification; do not guess a write target. Tool errors with candidate names are suggestions, not authorization: for uncertain writes ask the user to confirm the exact target. For reads use a candidate only if unambiguous and disclose the interpretation.',
+  'If a tool rejects arguments, use its feedback to correct the operation or ask the user what is missing. Do not repeat an identical failed call. Use atomic portfolio.batch for related writes, including a sequence requested together; if a write succeeded, do not repeat it. Distinguish saved changes from anything pending or failed.',
+  'Use a clarification rather than a navigation handoff if an answer needs more information. A hypothetical request is read-only and must not mutate data. For follow-up corrections use the prior conversation to resolve the reference, then read current values.',
   'For a requested write, execute it rather than merely explaining how to use the manual UI.',
   'Destructive operations are intercepted by the application and require explicit user confirmation.',
   'Prior discussion never counts as confirmation and must not weaken any confirmation requirement.',
@@ -472,6 +475,27 @@ export async function onRequestPost({ request, env }) {
       })
     }
 
+    const rejectedCalls = new Set()
+    const completedWrites = []
+    const partialResponse = (reason) => json({
+      message: 'Saved changes: ' + completedWrites.join(' ') + ' Remaining request not completed: ' + reason,
+      changed: true, portfolio, updatedAt: revision, uiActions, chatActions,
+    })
+    const rejectCall = (call, error) => {
+      const fingerprint = call.name + ':' + call.arguments
+      if (rejectedCalls.has(fingerprint)) throw error
+      rejectedCalls.add(fingerprint)
+      input.push({
+        type: 'function_call_output', call_id: call.call_id,
+        output: JSON.stringify({
+          ok: false, code: error.code || 'invalid_action',
+          error: String(error.message || 'Invalid tool arguments.').slice(0, 600),
+          ...(Array.isArray(error.candidates) && error.candidates.length ? { candidates: error.candidates } : {}),
+          retryable: true,
+        }),
+      })
+    }
+    try {
     for (let step = 0; step < 8; step += 1) {
       const response = await openAIResponse(env, input)
       const outputs = Array.isArray(response.output) ? response.output : []
@@ -489,11 +513,14 @@ export async function onRequestPost({ request, env }) {
         try {
           args = JSON.parse(call.arguments || '{}')
         } catch {
-          throw new Error('Luna returned invalid tool arguments.')
+          rejectCall(call, new Error('Luna returned invalid tool arguments.'))
+          continue
         }
 
         if (call.name === 'client_ui_action') {
-          const result = executeLunaUiOperation(portfolio, args)
+          let result
+          try { result = executeLunaUiOperation(portfolio, args) }
+          catch (error) { rejectCall(call, error); continue }
           uiActions.push(...result.actions)
           input.push({
             type: 'function_call_output',
@@ -512,7 +539,9 @@ export async function onRequestPost({ request, env }) {
           })
           continue
         }
-        const result = executePortfolioAction(portfolio, args)
+        let result
+        try { result = executePortfolioAction(portfolio, args) }
+        catch (error) { rejectCall(call, error); continue }
         if (!result.mutated && !result.confirmationRequired) {
           chatActions = mergeLunaChatActions(
             chatActions,
@@ -542,6 +571,7 @@ export async function onRequestPost({ request, env }) {
             }
           }
           changed = true
+          completedWrites.push(result.result?.message || args.operation)
         }
 
         input.push({
@@ -552,7 +582,14 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
+    if (changed) return partialResponse('Action limit reached. Ask me to continue with only the remaining changes.')
     return json({ error: 'Luna reached the action limit for one request. Split the request into smaller steps.' }, 409)
+    } catch (error) {
+      // Never invite a replay of already committed writes after a later error.
+      // Persistence errors and upstream failures are not recoverable tool errors.
+      if (changed) return partialResponse('A later step failed. Refresh and review before requesting any remaining changes.')
+      throw error
+    }
   } catch (error) {
     return json(
       { error: error.message || 'Luna is temporarily unavailable.', code: error.code, diagnosis: error.diagnosis },

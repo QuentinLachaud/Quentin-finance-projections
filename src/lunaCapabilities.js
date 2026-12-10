@@ -225,10 +225,37 @@ const exactOrUniquePartial = (items, target, fields = ['name']) => {
   return partial.length === 1 ? partial[0] : null
 }
 
+// Typo suggestions are advisory only. Never silently mutate a fuzzy match,
+// especially where BTL1 and BTL2 or similarly named records coexist.
+const editDistance = (left, right) => {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= left.length; i += 1) {
+    const next = [i]
+    for (let j = 1; j <= right.length; j += 1) {
+      next.push(Math.min(previous[j] + 1, next[j - 1] + 1, previous[j - 1] + Number(left[i - 1] !== right[j - 1])))
+    }
+    previous = next
+  }
+  return previous[right.length]
+}
+
 const requireEntity = (items, target, label, fields = ['name']) => {
   const item = exactOrUniquePartial(items, target, fields)
-  if (!item) throw new Error(`${label} not found or ambiguous: ${clean(target) || '(missing target)'}`)
-  return item
+  if (item) return item
+  const needle = referenceKey(target)
+  const digits = (value) => value.replace(/\D/g, '')
+  const candidates = needle.length < 3 || needle.length > 120 ? [] : items.flatMap((candidate) => {
+    const scores = fields.map((field) => referenceKey(candidate?.[field]))
+      .filter((value) => value.length >= 3 && value.length <= 120 && digits(value) === digits(needle))
+      .map((value) => value.includes(needle) ? 0 : editDistance(needle, value))
+    const score = Math.min(...scores)
+    const name = clean(candidate?.[fields[0]] || candidate?.name || candidate?.title || candidate?.description || candidate?.id)
+    return name && score <= (needle.length >= 8 ? 2 : 1) ? [{ name, score }] : []
+  }).sort((a, b) => a.score - b.score).slice(0, 5)
+  const error = new Error(label + ' not found or ambiguous: ' + (clean(target) || '(missing target)'))
+  error.code = 'unresolved_entity'
+  error.candidates = [...new Set(candidates.map((candidate) => candidate.name))]
+  throw error
 }
 
 const resolveProperty = (state, target) => requireEntity(
