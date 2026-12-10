@@ -77,6 +77,7 @@ export function chatActionsForPortfolioResult(portfolio = {}, args = {}, result 
   if (operation === 'remortgage.simulate' || operation === 'remortgage.compare') return [workspaceAction(portfolio, 'remortgage', 'Open remortgage simulator')]
   if (operation.startsWith('loan.')) return [workspaceAction(portfolio, 'loans', 'Open loans')]
   if (operation.startsWith('tenant.')) return [workspaceAction(portfolio, 'tenants', 'Open tenants')]
+  if (operation.startsWith('document.')) return [workspaceAction(portfolio, 'expenses', 'Open documents & expenses')]
   if (operation.startsWith('expense.')) return [workspaceAction(portfolio, 'expenses', 'Open expenses')]
   if (operation.startsWith('company_cost.') || operation.startsWith('extraction.')) {
     return [workspaceAction(portfolio, 'costs', 'Open costs & cash flows')]
