@@ -19,7 +19,7 @@ const run = async (fetchImpl, message = 'Update BTL1') => {
     request: new Request('https://portfolio.test/api/luna', {
       method: 'POST',
       headers: { authorization: 'Bearer signed-in-user', 'content-type': 'application/json' },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify(typeof message === 'string' ? { message } : message),
     }),
     env: { SUPABASE_URL: 'https://supabase.test', SUPABASE_PUBLISHABLE_KEY: 'public', OPENAI_API_KEY: 'server-only' },
   })
@@ -253,5 +253,42 @@ describe('Luna approved continuation checkpoints', () => {
     expect(modelCalls).toBe(1)
     expect(body.changed).toBe(false)
     expect(body.confirmation.arguments.operation).toBe('property.delete')
+  })
+})
+
+
+describe('Luna revision-bound confirmations', () => {
+  it('rejects stale, missing-revision and replayed confirmations before writing', async () => {
+    let current = base()
+    let revision = '2026-10-10T10:00:00.000Z'
+    let writes = 0
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?') && !options.method)
+        return Response.json([{ portfolio: current, updated_at: revision }])
+      if (href.includes('/rest/v1/portfolio_states?') && options.method === 'PATCH') {
+        writes++
+        current = JSON.parse(options.body).portfolio
+        revision = '2026-10-10T10:02:00.000Z'
+        return Response.json([{ portfolio: current, updated_at: revision }])
+      }
+      if (href.endsWith('/responses')) return Response.json(call('property.delete', 'BTL1', null))
+      throw new Error('Unexpected request')
+    })
+    const proposed = await run(fetchMock, 'Delete BTL1')
+    expect(proposed.body.confirmation.expectedUpdatedAt).toBe(revision)
+    const stale = proposed.body.confirmation
+    revision = '2026-10-10T10:01:00.000Z'
+    expect((await run(fetchMock, { confirmation: stale })).status).toBe(409)
+    expect((await run(fetchMock, { confirmation: { name: stale.name, arguments: stale.arguments } })).status).toBe(409)
+    expect(writes).toBe(0)
+    const fresh = (await run(fetchMock, 'Delete BTL1')).body.confirmation
+    const saved = await run(fetchMock, { confirmation: fresh })
+    expect(saved.status).toBe(200)
+    expect(saved.body.portfolio.properties).toEqual([])
+    expect(writes).toBe(1)
+    expect((await run(fetchMock, { confirmation: fresh })).status).toBe(409)
+    expect(writes).toBe(1)
   })
 })

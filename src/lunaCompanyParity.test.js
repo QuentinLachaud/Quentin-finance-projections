@@ -87,7 +87,7 @@ describe('Luna company-specific persistence parity', () => {
       { operation: 'company_cost.update', target: 'Accountant', data: { company: 'Felix', amount: 45 } },
     ] }).state
     const expected = calculateMultiCompanyPortfolio(withPropertyLoans(result.properties, result.loans), result.companies, result.settings)
-    expect(run(result, 'portfolio.financial_summary').result.cashHeld).toBe(expected.cashHeld)
+    expect(run(result, 'portfolio.financial_summary').result.portfolioCashHeld).toBe(expected.cashHeld)
     expect(input.companies[0].settings.cashHeld).toBe(12000)
     expect(() => run(input, 'portfolio.batch', null, { actions: [
       { operation: 'settings.update', target: 'Quark', data: { cashHeld: 17000 } },
