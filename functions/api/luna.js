@@ -251,7 +251,8 @@ const portfolioTool = {
     'Use names/addresses when IDs are unknown; the server resolves unambiguous targets.',
     'For a property rent or other direct property field use property.get. For complete linked property context use property.context.',
     'For portfolio-wide or selected BTL financial calculations use portfolio.financial_summary, with data.properties as an array of names/IDs for a subset.',
-    'For portfolio projections use portfolio.projection with optional months and milestones; never invent financial calculations.',
+    'For portfolio projections use portfolio.projection with optional months, milestones and data.company; projections use the selected company (active company by default). For company.list/get/financial_summary use company name or ID; portfolio.financial_summary combines enabled companies using the existing separate-tax engine. For hypothetical voids use data.voidProperties as an array of property references; transient UI-only toggles are not available in chat.',
+    'For actual purchase timing use next_btl.calculate (target company name or null for active company). Optional data: purchasePrice, appreciationPercent, scenarioIndex, preserveBuffer, includeExtraction, includeRentGrowth, jurisdiction, ltv, adsRate, legalFees, mortgageFee, mortgageFeeAddedToLoan, releaseMode, voidProperties. Use acquisition.calculate for purchase cash/tax (target saved scenario or null, data purchasePrice and acquisition assumptions). Use remortgage.simulate for an unsaved comparison (target property or null, data.left/right as remortgage scenario fields). All are read-only and return calculated values, not a UI handoff.',
     'For expenses and receipt metadata search use expense.filtered with property, category, date, query and offset filters; for generated property history use timeline.view. For targeted cross-domain records use portfolio.context with data.collections (up to four), optional limit and offset: properties, loans, tenants, expenses, contractors, contractorTags, propertyTimelineEvents, performanceEvents, acquisitionScenarios, remortgageComparisons, companyCosts, extractions, notificationPreferences. It excludes credentials and external banking tables.',
     'For multiple linked writes in one transaction use portfolio.batch with data.actions array, each containing operation, target and data. Never run a partially successful batch.',
     'For bank balances and transactions use bank.accounts, bank.summary, or bank.transactions. Bank data is stored separately from portfolio JSON; use data.account or accountId and data.property or propertyId plus optional from, to, category, limit, offset. Results contain cached time-stamped balances and transaction provenance. These operations are read-only.',
@@ -331,9 +332,9 @@ const uiActionTool = {
 const instructions = [
   'You are Luna inside BTL Portfolio, a private property-portfolio application.',
   'Use portfolio_action whenever the answer depends on the user’s portfolio or whenever the user asks to change it.',
-  'Use client_ui_action only when the user clearly wants to see an existing app view/object or asks a scenario handled by Acquisition Simulator.',
+  'Use client_ui_action only when the user clearly wants to see an existing app view/object. Answer calculations in chat using deterministic read operations.',
   'For property performance, use property.open with workspace performance. Resolve references through the tool; never invent an entity ID.',
-  'For a question about how long until the user can buy at a stated price, use acquisition.simulate and pass purchasePrice; the client runs the existing deterministic model.',
+  'For questions about when the user can afford the next BTL, use next_btl.calculate, returning the actual purchase window, company scope, assumptions and whether reached. Never open the simulator instead of answering unless explicitly requested.',
   'Obvious destination mapping: properties=properties, tenants=tenants, expenses/cost documents=expenses, cash-flow costs=costs, performance=performance, forecasts=projections, mortgages=loans, remortgage=remortgage, compliance=compliance, Companies House=companies_house, banking=banking, plan/billing=plan, settings=settings.',
   'If several destinations are genuinely plausible, answer without navigating. Do not navigate for casual or general questions.',
   'Never invent portfolio facts, entity IDs, balances, dates, tenants, expenses, loans or successful writes.',
@@ -350,6 +351,9 @@ const instructions = [
   'Treat each new request independently when choosing a tool. Do not repeat an earlier tool choice when the current request clearly asks for a different fact.',
   'When a property reference is supplied, resolve the property first: rent uses property.get, loans use property.loans, tenants use property.tenants, and net monthly income uses property.financial_summary.',
   'Prefer a read operation before asking a clarification when an existing entity can be resolved from a name or description.',
+  'Interpret typos, abbreviations, case, shorthand amounts, relative dates and conversational follow-ups semantically. If a target is uncertain, ask one precise clarification; do not guess a write target. Tool errors with candidate names are suggestions, not authorization: for uncertain writes ask the user to confirm the exact target. For reads use a candidate only if unambiguous and disclose the interpretation.',
+  'If a tool rejects arguments, use its feedback to correct the operation or ask the user what is missing. Do not repeat an identical failed call. Use atomic portfolio.batch for related writes, including a sequence requested together; if a write succeeded, do not repeat it. Distinguish saved changes from anything pending or failed.',
+  'Use a clarification rather than a navigation handoff if an answer needs more information. A hypothetical request is read-only and must not mutate data. For follow-up corrections use the prior conversation to resolve the reference, then read current values.',
   'For a requested write, execute it rather than merely explaining how to use the manual UI.',
   'Destructive operations are intercepted by the application and require explicit user confirmation.',
   'Prior discussion never counts as confirmation and must not weaken any confirmation requirement.',
@@ -472,6 +476,27 @@ export async function onRequestPost({ request, env }) {
       })
     }
 
+    const rejectedCalls = new Set()
+    const completedWrites = []
+    const partialResponse = (reason) => json({
+      message: 'Saved changes: ' + completedWrites.join(' ') + ' Remaining request not completed: ' + reason,
+      changed: true, portfolio, updatedAt: revision, uiActions, chatActions,
+    })
+    const rejectCall = (call, error) => {
+      const fingerprint = call.name + ':' + call.arguments
+      if (rejectedCalls.has(fingerprint)) throw error
+      rejectedCalls.add(fingerprint)
+      input.push({
+        type: 'function_call_output', call_id: call.call_id,
+        output: JSON.stringify({
+          ok: false, code: error.code || 'invalid_action',
+          error: String(error.message || 'Invalid tool arguments.').slice(0, 600),
+          ...(Array.isArray(error.candidates) && error.candidates.length ? { candidates: error.candidates } : {}),
+          retryable: true,
+        }),
+      })
+    }
+    try {
     for (let step = 0; step < 8; step += 1) {
       const response = await openAIResponse(env, input)
       const outputs = Array.isArray(response.output) ? response.output : []
@@ -489,11 +514,14 @@ export async function onRequestPost({ request, env }) {
         try {
           args = JSON.parse(call.arguments || '{}')
         } catch {
-          throw new Error('Luna returned invalid tool arguments.')
+          rejectCall(call, new Error('Luna returned invalid tool arguments.'))
+          continue
         }
 
         if (call.name === 'client_ui_action') {
-          const result = executeLunaUiOperation(portfolio, args)
+          let result
+          try { result = executeLunaUiOperation(portfolio, args) }
+          catch (error) { rejectCall(call, error); continue }
           uiActions.push(...result.actions)
           input.push({
             type: 'function_call_output',
@@ -512,7 +540,13 @@ export async function onRequestPost({ request, env }) {
           })
           continue
         }
-        const result = executePortfolioAction(portfolio, args)
+        let result
+        try {
+          const ownerEmail = String(env.OWNER_EMAIL || '').trim().toLowerCase()
+          const allowRealisticRelease = Boolean(ownerEmail && user.email?.toLowerCase() === ownerEmail)
+          result = executePortfolioAction(portfolio, args, { allowRealisticRelease })
+        }
+        catch (error) { rejectCall(call, error); continue }
         if (!result.mutated && !result.confirmationRequired) {
           chatActions = mergeLunaChatActions(
             chatActions,
@@ -542,6 +576,7 @@ export async function onRequestPost({ request, env }) {
             }
           }
           changed = true
+          completedWrites.push(result.result?.message || args.operation)
         }
 
         input.push({
@@ -552,7 +587,14 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
+    if (changed) return partialResponse('Action limit reached. Ask me to continue with only the remaining changes.')
     return json({ error: 'Luna reached the action limit for one request. Split the request into smaller steps.' }, 409)
+    } catch (error) {
+      // Never invite a replay of already committed writes after a later error.
+      // Persistence errors and upstream failures are not recoverable tool errors.
+      if (changed) return partialResponse('A later step failed. Refresh and review before requesting any remaining changes.')
+      throw error
+    }
   } catch (error) {
     return json(
       { error: error.message || 'Luna is temporarily unavailable.', code: error.code, diagnosis: error.diagnosis },

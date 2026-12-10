@@ -72,3 +72,32 @@ describe('Luna deterministic obvious-property questions', () => {
     expect(detectDeterministicPortfolioRead(portfolio, 'compare the loans for BTL1 and BTL10')).toBeNull()
   })
 })
+
+describe('Luna fast-path intent boundaries', () => {
+  it.each([
+    "Lower BTL1 rent to £1,200",
+    "Put BTL1 rent up to £1,700",
+    "What's BTL1's rent payment date?",
+    "When does BTL1's mortgage expire?",
+    "What if BTL1 mortgage rate was 4%?",
+    "Who previously rented BTL1?",
+    "Who is the tenant for BTL99?",
+    "Who are the tenants for BTL1 and BTL10?",
+    "BTL1 rent and valuation?",
+    "BTL1 rent excluding voids?",
+    "Can you revise BTL1 rent?",
+  ])('leaves nuanced or write request to the model: %s', (question) => {
+    expect(detectDeterministicPortfolioRead(portfolio, question)).toBeNull()
+  })
+
+  it('answers allowlisted fields without an LLM and distinguishes missing from zero', () => {
+    const state = { ...portfolio, properties: [
+      { ...portfolio.properties[0], epc: 'B', councilTaxBand: 'D', rent: 0 },
+      portfolio.properties[1],
+    ] }
+    expect(answerDeterministicPortfolioQuestion(state, "What's BTL 1's EPC?").message).toContain('B')
+    expect(answerDeterministicPortfolioQuestion(state, 'council tax band for btl 1?').message).toContain('D')
+    expect(answerDeterministicPortfolioQuestion(state, 'BTL1 rent?').message).toContain('£0')
+    expect(answerDeterministicPortfolioQuestion(state, 'BTL1 gas certificate expiry?').message).toContain('Not recorded')
+  })
+})
