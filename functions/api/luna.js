@@ -3,6 +3,7 @@ import { mapStoredBankTransaction } from '../../src/banking.js'
 import { executeLunaUiOperation, LUNA_UI_OPERATIONS, LUNA_WORKSPACE_IDS } from '../../src/lunaUiOperations.js'
 import { answerDeterministicPortfolioQuestion } from '../../src/lunaDeterministicAnswers.js'
 import { chatActionsForPortfolioResult, mergeLunaChatActions } from '../../src/lunaChatActions.js'
+import { LUNA_ACTION_LIMIT, parseLunaCheckpoint, normalizeLunaContinuation } from '../../src/lunaContinuation.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -355,6 +356,8 @@ const instructions = [
   'If a tool rejects arguments, use its feedback to correct the operation or ask the user what is missing. Do not repeat an identical failed call. Use atomic portfolio.batch for related writes, including a sequence requested together; if a write succeeded, do not repeat it. Distinguish saved changes from anything pending or failed.',
   'Use a clarification rather than a navigation handoff if an answer needs more information. A hypothetical request is read-only and must not mutate data. For follow-up corrections use the prior conversation to resolve the reference, then read current values.',
   'For a requested write, execute it rather than merely explaining how to use the manual UI.',
+  'When the current user message approves remaining steps, execute only those explicitly approved steps, not the entire earlier request. Treat previous progress as context, verify live values as needed, and do not replay completed writes. A declined or abandoned plan is not authorization. If an approved step is ambiguous or already completed, clarify or report it rather than blindly repeating it.',
+  'Use grouped reads and existing atomic batch operations to conserve tool rounds when safe; do not make redundant calls. If asked to propose a plan, propose it without changing data.',
   'Destructive operations are intercepted by the application and require explicit user confirmation.',
   'Prior discussion never counts as confirmation and must not weaken any confirmation requirement.',
   'Do not expose raw authentication tokens, API keys, or unrelated private data.',
@@ -362,7 +365,18 @@ const instructions = [
   'Phase one intentionally excludes secret credential values, billing actions, bank-connection creation and external side effects.',
 ].join('\n')
 
-const openAIResponse = async (env, input) => {
+// The checkpoint call has no authority to perform actions. Its sole purpose is
+// to turn completed tool results into a concrete, user-reviewable next stage.
+const checkpointInstructions = [
+  'The action budget for this stage is exhausted. STOP executing actions now.',
+  'Use the original user request, actual tool results and any approved remaining steps to identify what has genuinely been completed and what remains.',
+  'Return only JSON with exactly these fields: status ("continue", "complete", or "clarify"), summary (at most 650 characters), steps (array of strings).',
+  'If further work remains, status is "continue". Give 1–5 concrete, ordered, independently understandable remaining steps (each at most 320 characters). Include exact targets, values, relevant findings and constraints so the user can approve the next stage without re-explaining anything. Never include previously successful writes as steps. Do not invent data or widen the requested scope.',
+  'If the request is already fulfilled, use "complete", give the actual concise answer and an empty steps array. If a user decision or missing input is essential, use "clarify", ask the specific question and return an empty steps array.',
+  'Report completed reads/results accurately in summary. Saved writes will be reported separately by the application. Do not ask the user to split the task themselves. Do not call any tool.',
+].join('\n')
+
+const openAIResponse = async (env, input, { checkpoint = false } = {}) => {
   if (!env.OPENAI_API_KEY) {
     const error = new Error('Luna is not configured yet. Add OPENAI_API_KEY to the server environment.')
     error.status = 503
@@ -381,10 +395,10 @@ const openAIResponse = async (env, input) => {
       },
       body: JSON.stringify({
         model: env.OPENAI_MODEL || 'gpt-6-luna',
-        instructions,
+        instructions: checkpoint ? instructions + '\n\n' + checkpointInstructions : instructions,
         input,
         tools: [portfolioTool, uiActionTool],
-        tool_choice: 'auto',
+        tool_choice: checkpoint ? 'none' : 'auto',
         parallel_tool_calls: false,
         reasoning: { effort: 'none' },
         max_output_tokens: 800,
@@ -497,7 +511,7 @@ export async function onRequestPost({ request, env }) {
       })
     }
     try {
-    for (let step = 0; step < 8; step += 1) {
+    for (let step = 0; step < LUNA_ACTION_LIMIT; step += 1) {
       const response = await openAIResponse(env, input)
       const outputs = Array.isArray(response.output) ? response.output : []
       input.push(...outputs)
@@ -576,7 +590,10 @@ export async function onRequestPost({ request, env }) {
             }
           }
           changed = true
-          completedWrites.push(result.result?.message || args.operation)
+          const savedMessages = Array.isArray(result.result?.actions)
+            ? result.result.actions.map((action) => action?.message).filter(Boolean)
+            : []
+          completedWrites.push(...(savedMessages.length ? savedMessages : [result.result?.message || args.operation]))
         }
 
         input.push({
@@ -587,8 +604,40 @@ export async function onRequestPost({ request, env }) {
       }
     }
 
-    if (changed) return partialResponse('Action limit reached. Ask me to continue with only the remaining changes.')
-    return json({ error: 'Luna reached the action limit for one request. Split the request into smaller steps.' }, 409)
+    // Keep the hard execution limit. Reserve one additional, tool-disabled
+    // model call to summarize progress and propose the next approved stage.
+    // No model output from that call can enter the execution loop.
+    const savedProgress = completedWrites.length
+      ? 'Saved in this stage:\n' + completedWrites.map((item) => '- ' + item).join('\n')
+      : 'No portfolio changes were saved in this stage.'
+    const stageResult = { changed, portfolio: changed ? portfolio : null, updatedAt: changed ? revision : null, uiActions, chatActions }
+    let checkpoint
+    try {
+      const response = await openAIResponse(env, input, { checkpoint: true })
+      if (!(response.output || []).some((item) => item.type === 'function_call')) {
+        checkpoint = parseLunaCheckpoint(responseText(response))
+      }
+    } catch {
+      // The planning call is best-effort. A provider failure must never hide
+      // already-saved state or fabricate an actionable continuation.
+    }
+    if (!checkpoint) return json({
+      ...stageResult,
+      message: savedProgress + '\n\nI paused at the action limit but could not generate a reliable remaining plan. No further actions were taken. Review the saved progress before asking me to continue.',
+    })
+    if (checkpoint.status !== 'continue') return json({
+      ...stageResult,
+      message: (changed ? savedProgress + '\n\n' : '') + checkpoint.summary,
+    })
+    const context = (checkpoint.summary + '\n' + savedProgress).slice(0, 1000)
+    const continuation = normalizeLunaContinuation({ context, steps: checkpoint.steps })
+    return json({
+      ...stageResult,
+      message: 'I have paused before taking further actions.\n\n' + savedProgress + '\n\n' + checkpoint.summary
+        + '\n\n**Proposed remaining steps**\n' + checkpoint.steps.map((item, index) => (index + 1) + '. ' + item).join('\n')
+        + '\n\nApprove to continue with these steps, or decline to stop. Already saved changes will remain saved.',
+      continuation,
+    })
     } catch (error) {
       // Never invite a replay of already committed writes after a later error.
       // Persistence errors and upstream failures are not recoverable tool errors.

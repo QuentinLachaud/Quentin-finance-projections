@@ -347,3 +347,85 @@ describe('Luna speech-to-text input', () => {
   })
 })
 
+
+
+describe('Luna action-limit continuation UI', () => {
+  const plan = {
+    context: 'Rent updated to £1,100. Factors fees are not yet updated.',
+    steps: ['Set BTL1 factors fees to £105 per month.', 'Verify the resulting cash flow.'],
+  }
+  const pause = { message: 'Saved rent change. Proposed remaining steps:\n1. ' + plan.steps.join('\n2. '), continuation: plan, changed: true, portfolio: { properties: [{ id: 'p1', rent: 1100 }] }, updatedAt: '2026-12-10T12:00:00Z' }
+  const openAndSend = async () => {
+    renderLuna()
+    await click(host.querySelector('[aria-label="Ask Luna"]'))
+    type(host.querySelector('[aria-label="Ask Luna"]'), 'Update rent and factors, then verify cash flow')
+    await click(host.querySelector('.luna-input button[type="submit"]'))
+  }
+
+  it('requires approval and resumes with the visible plan as an ordinary message, not a confirmation', async () => {
+    const requests = []
+    const responses = [pause, { message: 'Factors updated; cash flow verified.' }]
+    vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+      requests.push(JSON.parse(options.body))
+      return Response.json(responses.shift())
+    }))
+    await openAndSend()
+    expect(requests).toHaveLength(1)
+    expect(host.textContent).toContain(plan.steps[0])
+    expect(host.querySelector('.luna-confirm .primary-button').textContent).toContain('Approve & continue')
+    expect(host.querySelector('.luna-input input').disabled).toBe(true)
+    await click(host.querySelector('.luna-confirm .primary-button'))
+    expect(requests).toHaveLength(2)
+    expect(requests[1].confirmation).toBeUndefined()
+    expect(requests[1].message).toContain('I approve only the remaining steps')
+    expect(requests[1].message).toContain('Do not repeat previously completed writes')
+    for (const step of plan.steps) expect(requests[1].message).toContain(step)
+    expect(requests[1].message).toContain(plan.context)
+    expect(host.textContent).toContain('Factors updated; cash flow verified.')
+    expect(host.querySelector('.luna-confirm')).toBeNull()
+  })
+
+  it('declining stops without another request and preserves the already-saved state', async () => {
+    const fetchMock = vi.fn(async () => Response.json(pause))
+    vi.stubGlobal('fetch', fetchMock)
+    await openAndSend()
+    await click(host.querySelector('.luna-confirm .secondary-button'))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('.luna-confirm')).toBeNull()
+    expect(host.textContent).toContain('Stopped. Any changes already saved remain saved.')
+    expect(host.querySelector('.luna-input input').disabled).toBe(false)
+  })
+
+  it('requires another explicit approval if the next stage reaches the action limit again', async () => {
+    const responses = [pause, { message: 'Another stage is ready.', continuation: { context: 'Factors updated.', steps: ['Verify cash flow.'] } }, { message: 'Cash flow verified.' }]
+    const fetchMock = vi.fn(async () => Response.json(responses.shift()))
+    vi.stubGlobal('fetch', fetchMock)
+    await openAndSend()
+    await click(host.querySelector('.luna-confirm .primary-button'))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(host.querySelector('.luna-confirm')).not.toBeNull()
+    await click(host.querySelector('.luna-confirm .primary-button'))
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(host.querySelector('.luna-confirm')).toBeNull()
+  })
+
+  it('does not automatically retry a failed approval or restore it after reload', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(pause))
+      .mockRejectedValueOnce(new Error('Network failure'))
+    vi.stubGlobal('fetch', fetchMock)
+    await openAndSend()
+    await click(host.querySelector('.luna-confirm .primary-button'))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(host.querySelector('.luna-confirm')).toBeNull()
+    expect(host.textContent).toContain('Review the current saved portfolio')
+    act(() => root.unmount())
+    host.remove()
+    root = null
+    host = null
+    renderLuna()
+    await click(host.querySelector('[aria-label="Ask Luna"]'))
+    expect(host.querySelector('.luna-confirm')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})

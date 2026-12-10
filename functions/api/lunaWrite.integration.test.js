@@ -157,3 +157,101 @@ describe('Luna recoverable tool failures', () => {
     expect(body.message).toContain('Remaining request not completed')
   })
 })
+
+
+describe('Luna approved continuation checkpoints', () => {
+  const checkpoint = (summary, steps, status = 'continue') => answer(JSON.stringify({ status, summary, steps }))
+  const version = '2026-10-10T10:00:00.000Z'
+  const nextVersion = '2026-10-10T10:01:00.000Z'
+
+  it('pauses after eight action rounds, keeps persisted changes and produces a tool-disabled remaining plan', async () => {
+    let modelCalls = 0
+    let writes = 0
+    let current = base()
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?') && !options.method)
+        return Response.json([{ portfolio: current, updated_at: writes ? nextVersion : version }])
+      if (href.includes('/rest/v1/portfolio_states?') && options.method === 'PATCH') {
+        writes++
+        current = JSON.parse(options.body).portfolio
+        return Response.json([{ portfolio: current, updated_at: nextVersion }])
+      }
+      if (href.endsWith('/responses')) {
+        const request = JSON.parse(options.body)
+        const round = modelCalls++
+        if (round === 0) return Response.json(call('property.update', 'BTL1', { rent: 1100 }))
+        if (round < 8) return Response.json(call('property.get', 'BTL1', null))
+        expect(request.tool_choice).toBe('none')
+        expect(request.instructions).toContain('Never include previously successful writes as steps')
+        expect(request.input.some((entry) => entry.type === 'function_call_output' && entry.output.includes('Updated BTL1'))).toBe(true)
+        return Response.json(checkpoint('The rent update is complete; factor fees remain.', ['Set BTL1 factors fees to £105 per month.', 'Verify the updated monthly cash flow.']))
+      }
+      throw new Error('Unexpected request')
+    })
+    const { status, body } = await run(fetchMock, 'Set BTL1 rent to 1100 and factors fees to 105, then verify cash flow.')
+    expect(status).toBe(200)
+    expect(modelCalls).toBe(9)
+    expect(writes).toBe(1)
+    expect(body.changed).toBe(true)
+    expect(body.portfolio.properties[0].rent).toBe(1100)
+    expect(body.updatedAt).toBe(nextVersion)
+    expect(body.message).toContain('Updated BTL1: rent.')
+    expect(body.message).toContain('Proposed remaining steps')
+    expect(body.continuation.steps).toEqual(['Set BTL1 factors fees to £105 per month.', 'Verify the updated monthly cash flow.'])
+    expect(body.continuation.context).toContain('Updated BTL1: rent.')
+    expect(body.confirmation).toBeUndefined()
+  })
+
+  it.each([
+    ['finished', checkpoint('The current rent is £1,500.', [], 'complete'), 'The current rent is £1,500.'],
+    ['clarification', checkpoint('Which mortgage should I compare?', [], 'clarify'), 'Which mortgage should I compare?'],
+    ['malformed', answer('Not a valid plan'), 'could not generate a reliable remaining plan'],
+    ['unexpected tool call', call('property.update', 'BTL1', { rent: 100 }), 'could not generate a reliable remaining plan'],
+  ])('handles a %s checkpoint without executing anything further', async (_label, finalResponse, expected) => {
+    let modelCalls = 0
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?') && !options.method)
+        return Response.json([{ portfolio: base(), updated_at: version }])
+      if (href.endsWith('/responses')) {
+        const round = modelCalls++
+        if (round < 8) return Response.json(call('property.get', 'BTL1', null))
+        expect(JSON.parse(options.body).tool_choice).toBe('none')
+        return Response.json(finalResponse)
+      }
+      throw new Error('Unexpected request: ' + href)
+    })
+    const { status, body } = await run(fetchMock, 'Review the property and my portfolio in detail.')
+    expect(status).toBe(200)
+    expect(modelCalls).toBe(9)
+    expect(body.changed).toBe(false)
+    expect(body.portfolio).toBeNull()
+    expect(body.message).toContain(expected)
+    expect(body.continuation).toBeUndefined()
+    expect(body.confirmation).toBeUndefined()
+    expect(fetchMock.mock.calls.some(([, options]) => ['POST', 'PATCH'].includes(options?.method) && options?.body?.includes('"portfolio":'))).toBe(false)
+  })
+
+  it('still requires separate destructive confirmation on an approved continuation request', async () => {
+    let modelCalls = 0
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?') && !options.method)
+        return Response.json([{ portfolio: base(), updated_at: version }])
+      if (href.endsWith('/responses')) {
+        modelCalls++
+        return Response.json(call('property.delete', 'BTL1', null))
+      }
+      throw new Error('Unexpected write: ' + href)
+    })
+    const { status, body } = await run(fetchMock, 'I approve only the remaining steps below. Delete BTL1.')
+    expect(status).toBe(200)
+    expect(modelCalls).toBe(1)
+    expect(body.changed).toBe(false)
+    expect(body.confirmation.arguments.operation).toBe('property.delete')
+  })
+})
