@@ -73,6 +73,8 @@ export function chatActionsForPortfolioResult(portfolio = {}, args = {}, result 
     actions.push(propertyAction(portfolio, property, 'performance', 'Open performance'))
     return actions.filter(Boolean)
   }
+  if (operation === 'next_btl.calculate' || operation === 'acquisition.calculate') return [workspaceAction(portfolio, 'acquisition', 'Open acquisition planner')]
+  if (operation === 'remortgage.simulate' || operation === 'remortgage.compare') return [workspaceAction(portfolio, 'remortgage', 'Open remortgage simulator')]
   if (operation.startsWith('loan.')) return [workspaceAction(portfolio, 'loans', 'Open loans')]
   if (operation.startsWith('tenant.')) return [workspaceAction(portfolio, 'tenants', 'Open tenants')]
   if (operation.startsWith('expense.')) return [workspaceAction(portfolio, 'expenses', 'Open expenses')]

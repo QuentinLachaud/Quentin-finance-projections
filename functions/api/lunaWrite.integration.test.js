@@ -119,7 +119,7 @@ describe('Luna recoverable tool failures', () => {
         if (step === 1) {
           const feedback = JSON.parse(JSON.parse(options.body).input.at(-1).output)
           expect(feedback).toMatchObject({ ok: false, code: 'invalid_action', retryable: true })
-          expect(feedback.error).toMatch(/Unsupported field/)
+          expect(feedback.error).toMatch(/Unsupported property field/)
           return Response.json(call('property.update', 'BTL1', { rent: 1100 }))
         }
         return Response.json(answer('Rent updated.'))

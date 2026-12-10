@@ -114,3 +114,49 @@ describe('Luna saved-planning and compliance operations', () => {
   })
 
 })
+
+describe('Luna read-only planning calculations', () => {
+  it('calculates a hypothetical acquisition without creating a saved scenario', () => {
+    const source = state()
+    const outcome = execute(source, 'acquisition.calculate', null, { purchasePrice: 200000, ltv: 75, jurisdiction: 'scotland', adsRate: 8, legalFees: 1500 })
+    expect(outcome.mutated).toBe(false)
+    expect(outcome.result.costs).toMatchObject({ deposit: 50000, baseTax: 1100, supplement: 16000, cashRequired: 68600 })
+    expect(source.acquisitionScenarios).toHaveLength(0)
+  })
+  it('compares two unsaved mortgage rates using the existing engine', () => {
+    const source = state()
+    const outcome = execute(source, 'remortgage.simulate', 'BTL1', { left: { ltv: 70, rate: 4.5 }, right: { ltv: 75, rate: 5 } })
+    expect(outcome.mutated).toBe(false)
+    expect(outcome.result.comparison.left.monthlyInterest).toBeCloseTo(656.25)
+    expect(outcome.result.comparison.right.monthlyInterest).toBeCloseTo(781.25)
+    expect(source.remortgageComparisons).toHaveLength(0)
+  })
+  it('returns a purchase window scoped to the requested company, without persisting assumptions', () => {
+    const source = state()
+    source.companies = [
+      { id: 'c1', name: 'Quark', enabled: true, settings: { cashHeld: 100000, companyCosts: [], extractions: [] } },
+      { id: 'c2', name: 'Felix', enabled: true, settings: { cashHeld: 0, companyCosts: [], extractions: [] } },
+    ]
+    source.properties[0].companyId = 'c1'
+    const before = structuredClone(source)
+    const result = execute(source, 'next_btl.calculate', 'Quark', { purchasePrice: 200000, preserveBuffer: false, appreciationPercent: 0 })
+    expect(result.mutated).toBe(false)
+    expect(result.result).toMatchObject({ company: { id: 'c1' }, status: 'ready', monthsUntilPurchase: 0, purchasePriceToday: 200000, startingSurplus: 100000, propertyNames: ['BTL1'] })
+    expect(result.result.estimatedPurchaseMonth).toBeTruthy()
+    expect(source).toEqual(before)
+    expect(execute(source, 'next_btl.calculate', 'Felix', { purchasePrice: 200000 }).result.status).toBe('not-reached')
+    expect(() => execute(source, 'next_btl.calculate', 'Quark', { releaseMode: 'realistic' })).toThrow(/unavailable/)
+  })
+  it('uses separate company cash and excludes disabled companies from combined summary', () => {
+    const source = state()
+    source.companies = [
+      { id: 'c1', name: 'Quark', enabled: true, settings: { cashHeld: 12000 } },
+      { id: 'c2', name: 'Felix', enabled: false, settings: { cashHeld: 50000 } },
+    ]
+    source.properties[0].companyId = 'c1'
+    expect(execute(source, 'company.list').result.map((company) => company.name)).toEqual(['Quark', 'Felix'])
+    expect(execute(source, 'company.get', 'Quark').result.properties.map((property) => property.name)).toEqual(['BTL1'])
+    expect(execute(source, 'portfolio.financial_summary').result.portfolioCashHeld).toBe(12000)
+    expect(execute(source, 'company.financial_summary', 'Felix').result.portfolioCashHeld).toBe(50000)
+  })
+})

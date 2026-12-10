@@ -30,6 +30,11 @@ import { createAcquisition, nextAcquisitionName, reorderAcquisitions } from './a
 import { createRemortgageComparison, duplicateRemortgageComparison, updateRemortgageScenario, compareRemortgageScenarios } from './remortgage.js'
 import { createPerformanceEvent, normalizePerformanceEvent, PERFORMANCE_EVENT_TYPES } from './performance.js'
 import { normalizeNextBtlPreferences } from './nextBtlPreferences.js'
+import { projectTimeToNextBtl, DEFAULT_NEXT_BTL_APPRECIATION, DEFAULT_NEXT_BTL_MAX_MONTHS, formatProjectionMonth } from './nextBtlProjection.js'
+import { acquisitionCosts, normalizeAcquisitionAssumptions } from './acquisitionEngine.js'
+import { companySettings, normalizeCompanyPortfolio, calculateMultiCompanyPortfolio } from './multiCompany.js'
+import { validateAcquisitionSimulatorFields } from './lunaUiActions.js'
+import { applySimulatedVoids } from './voidSimulation.js'
 
 const clean = (value) => String(value ?? '').trim()
 const lower = (value) => clean(value).toLowerCase()
@@ -56,6 +61,9 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
   'portfolio.context',
   'portfolio.financial_summary',
   'portfolio.projection',
+  'company.list',
+  'company.get',
+  'company.financial_summary',
   'portfolio.batch',
   'property.context',
   'expense.filtered',
@@ -83,6 +91,7 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
   'performance_event.update',
   'performance_event.delete',
   'acquisition.list',
+  'acquisition.calculate',
   'acquisition.create',
   'acquisition.update',
   'acquisition.duplicate',
@@ -94,11 +103,13 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
   'remortgage.duplicate',
   'remortgage.delete',
   'remortgage.compare',
+  'remortgage.simulate',
   'notification_preferences.get',
   'notification.list',
   'notification.dismiss',
   'notification.snooze',
   'next_btl.get',
+  'next_btl.calculate',
   'next_btl.update',
   'property.create',
   'property.update',
@@ -505,24 +516,138 @@ const contextCollections = (state, target, data) => {
   return { property: property ? propertyIdentity(property) : null, collections }
 }
 
-const financialSummary = (state, data = {}) => {
+const companyPortfolio = (state) => normalizeCompanyPortfolio(state)
+const companyRecord = (state, target) => {
+  if (state.settings.accountType === 'private') throw new Error('Company records are unavailable for private landlords.')
+  const normalized = companyPortfolio(state)
+  return target
+    ? requireEntity(normalized.companies, target, 'Company', ['name', 'companyNumber', 'companyMatchedName'])
+    : normalized.companies.find((company) => company.id === state.settings.activeCompanyId) || normalized.companies[0]
+}
+const companyIdentity = (company) => ({
+  id: company.id, name: company.name, companyNumber: company.companyNumber,
+  enabled: company.enabled !== false,
+})
+const settingsForProperty = (state, property) => {
+  if (state.settings.accountType === 'private' || !state.companies?.length) return state.settings
+  const normalized = companyPortfolio(state)
+  const owner = normalized.properties.find((item) => item.id === property.id)?.companyId
+  return companySettings(normalized.companies.find((item) => item.id === owner), state.settings)
+}
+const focusedCalculation = (state, companyReference, voidReferences) => {
+  if (voidReferences !== undefined && (!Array.isArray(voidReferences) || voidReferences.length > 25)) {
+    throw new Error('voidProperties must be an array of up to 25 property names or IDs.')
+  }
+  const voidIds = (voidReferences || []).map((reference) => resolveProperty(state, reference).id)
+  if (state.settings.accountType === 'private') {
+    if (companyReference) throw new Error('Company scope is unavailable for private landlords.')
+    const properties = applySimulatedVoids(withPropertyLoans(state.properties.filter((item) => item.active === true), state.loans), voidIds)
+    return { properties, settings: state.settings, company: null }
+  }
+  const normalized = companyPortfolio(state)
+  const company = companyRecord(state, companyReference)
+  const properties = applySimulatedVoids(withPropertyLoans(normalized.properties.filter((item) => item.companyId === company.id && item.active === true), state.loans), voidIds)
+  return { properties, settings: companySettings(company, state.settings), company: companyIdentity(company) }
+}
+const nextBtlCalculation = (state, target, raw, allowRealisticRelease) => {
+  const { voidProperties, releaseMode, ...input } = raw
+  if (releaseMode !== undefined && !['smooth', 'realistic'].includes(releaseMode)) throw new Error('Invalid equity release mode.')
+  // Reuse the UI field validator. Wales is also supported by the acquisition engine.
+  const fields = Object.keys(input).length ? validateAcquisitionSimulatorFields(input.jurisdiction === 'wales'
+    ? { ...input, jurisdiction: 'scotland' } : input) : {}
+  if (input.jurisdiction === 'wales') fields.jurisdiction = 'wales'
+  const focused = focusedCalculation(state, target, voidProperties)
+  const prefs = normalizeNextBtlPreferences(state.nextBtlPreferences)
+  const savedAcquisitions = state.acquisitionScenarios.filter((item) => Number(item?.purchasePrice || 0) > 0)
+  const saved = savedAcquisitions.find((item) => item.id === prefs.selectedAcquisitionId) || savedAcquisitions[0]
+  const usingSaved = fields.purchasePrice == null && prefs.targetSource !== 'manual' && Boolean(saved)
+  const price = fields.purchasePrice ?? (usingSaved ? Number(saved.purchasePrice) : prefs.targetPrice ?? saved?.purchasePrice ?? 180000)
+  const jurisdiction = ['scotland', 'wales'].includes(focused.settings.taxJurisdiction) ? focused.settings.taxJurisdiction : 'england-ni'
+  const assumptionKeys = ['jurisdiction', 'ltv', 'adsRate', 'legalFees', 'mortgageFee', 'mortgageFeeAddedToLoan']
+  const overrides = Object.fromEntries(assumptionKeys.filter((key) => Object.hasOwn(fields, key)).map((key) => [key, fields[key]]))
+  const assumptions = normalizeAcquisitionAssumptions({
+    jurisdiction, ltv: 75, adsRate: 8, legalFees: 1500, mortgageFee: 0, mortgageFeeAddedToLoan: true,
+    ...(usingSaved ? saved : prefs.assumptions || saved || {}), ...overrides,
+  })
+  if (!Number.isFinite(price) || price <= 0) throw new Error('Specify a positive target purchase price.')
+  if (releaseMode === 'realistic' && !allowRealisticRelease) throw new Error('Realistic equity release is unavailable for this account.')
+  const mode = allowRealisticRelease && (releaseMode ?? prefs.releaseMode) === 'realistic' ? 'realistic' : 'smooth'
+  const equityReleaseSelections = Object.fromEntries(focused.properties.map((property) => {
+    const option = prefs.equityReleaseOptions[property.id]
+    return [property.id, { enabled: option?.enabled === true, targetLtv: (option?.targetLtv ?? 70) / 100 }]
+  }))
+  const includeRentGrowth = fields.includeRentGrowth ?? prefs.includeRentGrowth ?? true
+  const now = new Date()
+  const portfolio = calculatePortfolio(focused.properties, focused.settings, now)
+  const result = projectTimeToNextBtl({
+    properties: focused.properties, settings: { ...focused.settings, rentGrowthRate: includeRentGrowth ? focused.settings.rentGrowthRate : 0 },
+    portfolio, targetPriceToday: price,
+    annualAppreciationRate: (fields.appreciationPercent ?? prefs.appreciationPercent ?? DEFAULT_NEXT_BTL_APPRECIATION * 100) / 100,
+    acquisitionAssumptions: assumptions,
+    scenarioIndex: fields.scenarioIndex ?? prefs.scenarioIndex ?? 0,
+    preserveBuffer: fields.preserveBuffer ?? prefs.preserveBuffer ?? true,
+    includeExtraction: fields.includeExtraction ?? prefs.includeExtraction ?? false,
+    equityReleaseSelections, equityReleaseMode: mode, maxMonths: DEFAULT_NEXT_BTL_MAX_MONTHS, now,
+  })
+  return {
+    company: focused.company, propertyNames: focused.properties.map((property) => property.name),
+    status: result.status, purchasePriceToday: price, source: usingSaved ? saved.name : 'manual target',
+    monthsUntilPurchase: result.crossing?.month ?? null,
+    estimatedPurchaseMonth: result.crossing ? formatProjectionMonth(result.crossing.date) : null,
+    crossing: result.crossing, current: result.points[0] || null, maxMonths: result.maxMonths,
+    assumptions: result.assumptions, scenario: result.scenario, reserveCash: result.reserveCash,
+    startingSurplus: result.startingSurplus, monthlyOperatingCosts: result.monthlyOperatingCosts,
+    equityReleaseMode: result.equityReleaseMode, equityReleaseNow: result.equityReleaseNow,
+    equityReleaseEvents: result.equityReleaseEvents, includeExtraction: result.includeExtraction,
+    includeRentGrowth, appreciationPercent: fields.appreciationPercent ?? prefs.appreciationPercent ?? DEFAULT_NEXT_BTL_APPRECIATION * 100,
+    note: 'Uses saved portfolio inputs and the existing Next BTL engine; temporary UI-only void toggles are not visible unless supplied as voidProperties. No settings were changed.',
+  }
+}
+const financialSummary = (state, data = {}, companyReference = '') => {
   const references = data?.properties
   if (references != null && (!Array.isArray(references) || references.length === 0 || references.length > 25)) {
     throw new Error('properties must be an array of 1 to 25 BTL names or IDs.')
   }
+  const multiCompany = state.settings.accountType !== 'private' && Boolean(state.companies?.length)
+  const source = multiCompany ? companyPortfolio(state) : state
   const properties = references
     ? [...new Map(references.map((reference) => {
-      const property = resolveProperty(state, reference)
+      const property = resolveProperty(source, reference)
       return [property.id, { ...property, active: true }]
     })).values()]
-    : state.properties
+    : source.properties
   const scoped = Boolean(references)
   const settings = scoped
     ? { ...state.settings, companyCosts: [], extractions: [] }
     : state.settings
-  const calculated = calculatePortfolio(withPropertyLoans(properties, state.loans), settings)
+  if (companyReference && scoped) throw new Error('Use either a company or a property subset, not both.')
+  let selectedCompany = null
+  let calculated
+  if (companyReference) {
+    const focused = focusedCalculation(state, companyReference, data.voidProperties)
+    selectedCompany = focused.company
+    calculated = calculatePortfolio(focused.properties, focused.settings)
+  } else {
+    if (data.voidProperties !== undefined && (!Array.isArray(data.voidProperties) || data.voidProperties.length > 25)) throw new Error('voidProperties must be an array of up to 25 property references.')
+    const voidIds = (data.voidProperties || []).map((reference) => resolveProperty(state, reference).id)
+    const financed = applySimulatedVoids(withPropertyLoans(properties, state.loans), voidIds)
+    if (multiCompany) {
+      const companies = scoped
+        ? source.companies.filter((company) => properties.some((property) => property.companyId === company.id))
+          .map((company) => ({ ...company, enabled: true, settings: { ...company.settings, cashHeld: 0, companyCosts: [], extractions: [] } }))
+        : source.companies
+      calculated = calculateMultiCompanyPortfolio(financed, companies, settings)
+    } else calculated = calculatePortfolio(financed, settings)
+  }
   return {
-    scope: scoped ? 'selected properties, excluding shared company costs and extractions' : 'active properties, including company costs and tax',
+    scope: selectedCompany ? 'active properties of ' + selectedCompany.name
+      : scoped ? 'selected properties, excluding shared company costs and extractions' : 'active properties, including enabled companies, company costs and tax',
+    company: selectedCompany,
+    ...(multiCompany ? { byCompany: (calculated.byCompany || []).map(({ company, portfolio }) => ({
+      ...companyIdentity(company), cashHeld: portfolio.cashHeld, rent: portfolio.rent, taxByScenario: portfolio.scenarios.map((item) => item.tax),
+      cashflowByScenario: portfolio.scenarios.map((item) => item.cashflow),
+    })) } : {}),
+    note: 'Saved portfolio state; temporary UI-only simulated voids are excluded unless specified in voidProperties.',
     propertyNames: calculated.selected.map((item) => item.name),
     propertyCount: calculated.count,
     monthlyRent: calculated.rent,
@@ -542,7 +667,7 @@ const financialSummary = (state, data = {}) => {
       id: item.id, name: item.name, value: item.latestValuation,
       loanBalance: item.loanAmount, equity: item.equity, ltv: item.currentLtv,
       rent: item.rent, mortgagePayment: item.monthlyPayment,
-      operatingCashflow: propertyOperatingCashflow(item, settings),
+      operatingCashflow: propertyOperatingCashflow(item, settingsForProperty(state, item)),
     })),
   }
 }
@@ -550,16 +675,17 @@ const financialSummary = (state, data = {}) => {
 const portfolioProjection = (state, data = {}) => {
   const months = data.months === undefined ? 60 : Number(data.months)
   if (!Number.isInteger(months) || months < 12 || months > 120) throw new Error('Projection months must be 12 to 120.')
-  const series = projectPortfolio(withPropertyLoans(state.properties, state.loans), state.settings, months)
+  const focused = focusedCalculation(state, data.company, data.voidProperties)
+  const series = projectPortfolio(focused.properties, focused.settings, months)
   const requested = data.milestones === undefined ? [0, 12, 24, 36, 60, months] : data.milestones
   if (!Array.isArray(requested) || requested.length > 12 || requested.some((value) => !Number.isInteger(value) || value < 0 || value > months)) {
     throw new Error('Projection milestones must be months within the forecast horizon.')
   }
   return {
-    months, assumptions: {
-      appreciationRate: state.settings?.appreciationRate,
-      rentGrowthRate: state.settings?.rentGrowthRate,
-      rateShock: state.settings?.rateShock,
+    months, company: focused.company, propertyNames: focused.properties.map((property) => property.name), assumptions: {
+      appreciationRate: focused.settings?.appreciationRate,
+      rentGrowthRate: focused.settings?.rentGrowthRate,
+      rateShock: focused.settings?.rateShock,
     },
     milestones: [...new Set(requested.filter((value) => value <= months).concat(months))]
       .sort((a, b) => a - b).map((month) => series[month]),
@@ -611,15 +737,16 @@ const propertyTenants = (state, property) => ({
 
 const propertyFinancialSummary = (state, property) => {
   const financed = withPropertyLoans([property], state.loans)[0]
-  const calculated = calculateProperty(financed, state.settings)
-  const management = state.settings?.fullyManaged
-    ? Number(calculated.rent || 0) * Number(state.settings?.managementRate || 0)
+  const settings = settingsForProperty(state, property)
+  const calculated = calculateProperty(financed, settings)
+  const management = settings?.fullyManaged
+    ? Number(calculated.rent || 0) * Number(settings?.managementRate || 0)
     : 0
   return {
     property: propertyIdentity(property),
     metric: 'operating_cashflow',
     metricLabel: 'Operating cash flow / month',
-    operatingCashflow: propertyOperatingCashflow(calculated, state.settings),
+    operatingCashflow: propertyOperatingCashflow(calculated, settings),
     components: {
       rent: calculated.rent,
       mortgagePayment: calculated.monthlyPayment,
@@ -631,7 +758,7 @@ const propertyFinancialSummary = (state, property) => {
   }
 }
 
-export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = false } = {}) {
+export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = false, allowRealisticRelease = false } = {}) {
   const state = ensureState(clone(rawState || {}))
   const operation = clean(rawArgs.operation)
   const target = rawArgs.target == null ? '' : clean(rawArgs.target)
@@ -642,6 +769,35 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
   if (operation === 'portfolio.summary') return readResult(listSummary(state))
   if (operation === 'portfolio.context') return readResult(contextCollections(state, target, data))
   if (operation === 'portfolio.financial_summary') return readResult(financialSummary(state, data))
+  if (operation === 'company.list') {
+    if (state.settings.accountType === 'private') throw new Error('Company records are unavailable for private landlords.')
+    return readResult(companyPortfolio(state).companies.map(companyIdentity))
+  }
+  if (operation === 'company.get') {
+    const company = companyRecord(state, target)
+    return readResult({ ...companyIdentity(company), settings: company.settings, properties: companyPortfolio(state).properties
+      .filter((item) => item.companyId === company.id).map(propertyIdentity) })
+  }
+  if (operation === 'company.financial_summary') {
+    const company = companyRecord(state, target)
+    return readResult(financialSummary(state, data, company.id))
+  }
+  if (operation === 'next_btl.calculate') return readResult(nextBtlCalculation(state, target, data, allowRealisticRelease))
+  if (operation === 'acquisition.calculate') {
+    const saved = target ? requireEntity(state.acquisitionScenarios, target, 'Acquisition', ['name']) : null
+    const fields = validatedAcquisition(data)
+    const acquisition = { jurisdiction: state.settings.taxJurisdiction, ...(saved || {}), ...fields }
+    if (!(Number(acquisition.purchasePrice) > 0)) throw new Error('Specify a positive acquisition purchase price.')
+    return readResult({ name: saved?.name || 'Hypothetical acquisition', assumptions: normalizeAcquisitionAssumptions(acquisition), costs: acquisitionCosts(acquisition) })
+  }
+  if (operation === 'remortgage.simulate') {
+    const property = target ? resolveProperty(state, target) : null
+    const initial = createRemortgageComparison(property ? withPropertyLoans([property], state.loans)[0] : null)
+    if (!data.left && !data.right) throw new Error('Specify at least one remortgage scenario.')
+    const item = updatedComparison(initial, data)
+    if (!(item.left.propertyValue > 0) || !(item.right.propertyValue > 0)) throw new Error('Specify the property value for both remortgage scenarios.')
+    return readResult({ property: property ? propertyIdentity(property) : null, comparison: compareRemortgageScenarios(item.left, item.right), note: 'Hypothetical scenarios are interest-only; existing linked loans retain their actual repayment type. Nothing was saved.' })
+  }
   if (operation === 'portfolio.projection') return readResult(portfolioProjection(state, data))
   if (operation === 'property.context') return readResult(linkedContext(state, resolveProperty(state, target)))
 

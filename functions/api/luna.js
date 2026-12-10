@@ -251,7 +251,8 @@ const portfolioTool = {
     'Use names/addresses when IDs are unknown; the server resolves unambiguous targets.',
     'For a property rent or other direct property field use property.get. For complete linked property context use property.context.',
     'For portfolio-wide or selected BTL financial calculations use portfolio.financial_summary, with data.properties as an array of names/IDs for a subset.',
-    'For portfolio projections use portfolio.projection with optional months and milestones; never invent financial calculations.',
+    'For portfolio projections use portfolio.projection with optional months, milestones and data.company; projections use the selected company (active company by default). For company.list/get/financial_summary use company name or ID; portfolio.financial_summary combines enabled companies using the existing separate-tax engine. For hypothetical voids use data.voidProperties as an array of property references; transient UI-only toggles are not available in chat.',
+    'For actual purchase timing use next_btl.calculate (target company name or null for active company). Optional data: purchasePrice, appreciationPercent, scenarioIndex, preserveBuffer, includeExtraction, includeRentGrowth, jurisdiction, ltv, adsRate, legalFees, mortgageFee, mortgageFeeAddedToLoan, releaseMode, voidProperties. Use acquisition.calculate for purchase cash/tax (target saved scenario or null, data purchasePrice and acquisition assumptions). Use remortgage.simulate for an unsaved comparison (target property or null, data.left/right as remortgage scenario fields). All are read-only and return calculated values, not a UI handoff.',
     'For expenses and receipt metadata search use expense.filtered with property, category, date, query and offset filters; for generated property history use timeline.view. For targeted cross-domain records use portfolio.context with data.collections (up to four), optional limit and offset: properties, loans, tenants, expenses, contractors, contractorTags, propertyTimelineEvents, performanceEvents, acquisitionScenarios, remortgageComparisons, companyCosts, extractions, notificationPreferences. It excludes credentials and external banking tables.',
     'For multiple linked writes in one transaction use portfolio.batch with data.actions array, each containing operation, target and data. Never run a partially successful batch.',
     'For bank balances and transactions use bank.accounts, bank.summary, or bank.transactions. Bank data is stored separately from portfolio JSON; use data.account or accountId and data.property or propertyId plus optional from, to, category, limit, offset. Results contain cached time-stamped balances and transaction provenance. These operations are read-only.',
@@ -331,9 +332,9 @@ const uiActionTool = {
 const instructions = [
   'You are Luna inside BTL Portfolio, a private property-portfolio application.',
   'Use portfolio_action whenever the answer depends on the user’s portfolio or whenever the user asks to change it.',
-  'Use client_ui_action only when the user clearly wants to see an existing app view/object or asks a scenario handled by Acquisition Simulator.',
+  'Use client_ui_action only when the user clearly wants to see an existing app view/object. Answer calculations in chat using deterministic read operations.'
   'For property performance, use property.open with workspace performance. Resolve references through the tool; never invent an entity ID.',
-  'For a question about how long until the user can buy at a stated price, use acquisition.simulate and pass purchasePrice; the client runs the existing deterministic model.',
+  'For questions about when the user can afford the next BTL, use next_btl.calculate, returning the actual purchase window, company scope, assumptions and whether reached. Never open the simulator instead of answering unless explicitly requested.'
   'Obvious destination mapping: properties=properties, tenants=tenants, expenses/cost documents=expenses, cash-flow costs=costs, performance=performance, forecasts=projections, mortgages=loans, remortgage=remortgage, compliance=compliance, Companies House=companies_house, banking=banking, plan/billing=plan, settings=settings.',
   'If several destinations are genuinely plausible, answer without navigating. Do not navigate for casual or general questions.',
   'Never invent portfolio facts, entity IDs, balances, dates, tenants, expenses, loans or successful writes.',
@@ -540,7 +541,11 @@ export async function onRequestPost({ request, env }) {
           continue
         }
         let result
-        try { result = executePortfolioAction(portfolio, args) }
+        try {
+          const ownerEmail = String(env.OWNER_EMAIL || '').trim().toLowerCase()
+          const allowRealisticRelease = Boolean(ownerEmail && user.email?.toLowerCase() === ownerEmail)
+          result = executePortfolioAction(portfolio, args, { allowRealisticRelease })
+        }
         catch (error) { rejectCall(call, error); continue }
         if (!result.mutated && !result.confirmationRequired) {
           chatActions = mergeLunaChatActions(
