@@ -12,7 +12,9 @@ describe('application architecture regression contracts', () => {
     expect(app).toContain("credentials: Array.isArray(portfolioState.credentials) ? portfolioState.credentials : []")
     expect(app).toContain("const migratedRemortgageComparisons = Array.isArray(portfolioState.remortgageComparisons) ? portfolioState.remortgageComparisons : []")
     expect(app).toContain("remortgageComparisons: mortgageMigration.comparisons")
-    expect(app).toContain("upsert({ user_id: user.id, portfolio: state }, { onConflict: 'user_id' })")
+    expect(app).toContain(".insert({ user_id: user.id, portfolio: snapshot })")
+    expect(app).toContain(".eq('updated_at', expectedVersion)")
+    expect(app).not.toContain(".upsert({ user_id: user.id, portfolio:")
   })
 
   it('keeps Remortgage Simulator as its own Pro-gated workspace', () => {

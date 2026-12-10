@@ -66,7 +66,12 @@ describe('progressive property disclosure UI', () => {
     expect(data).toContain("export const createBlankProperty")
     expect(data).toContain("fixedRateMonths: 24")
     expect(calculations).toContain('return loanAmount * currentRate / 12')
-    expect(app).toContain("upsert({ user_id: user.id, portfolio: state }, { onConflict: 'user_id' })")
+    expect(app).toContain('createPortfolioSaveQueue({')
+    expect(app).toContain('.update({ portfolio: snapshot })')
+    expect(app).toContain(".eq('user_id', user.id)")
+    expect(app).toContain(".eq('updated_at', expectedVersion)")
+    expect(app).toContain('.insert({ user_id: user.id, portfolio: snapshot })')
+    expect(app).not.toContain("upsert({ user_id: user.id, portfolio: state }")
     expect(app).not.toContain('__propertyDisclosureState')
   })
 

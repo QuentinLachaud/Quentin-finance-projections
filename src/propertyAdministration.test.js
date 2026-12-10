@@ -57,7 +57,12 @@ describe('BTL administration and canonical deposit registration', () => {
       expect(reloaded[key]).toEqual(value)
       expect(propertyMetricSupported(reloaded, key)).toBe(true)
     }
-    expect(app).toContain("upsert({ user_id: user.id, portfolio: state }, { onConflict: 'user_id' })")
+    expect(app).toContain('createPortfolioSaveQueue({')
+    expect(app).toContain('.update({ portfolio: snapshot })')
+    expect(app).toContain(".eq('user_id', user.id)")
+    expect(app).toContain(".eq('updated_at', expectedVersion)")
+    expect(app).toContain('.insert({ user_id: user.id, portfolio: snapshot })')
+    expect(app).not.toContain("upsert({ user_id: user.id, portfolio: state }")
     expect(app).toContain('...normalizePropertyRecord(property)')
     expect(app).toContain('syncPropertyTenant(normalizePropertyRecord(draft), current.tenants)')
   })

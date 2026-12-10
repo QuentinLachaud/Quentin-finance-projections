@@ -58,7 +58,7 @@ import LunaAssistant from './LunaAssistant.jsx'
 import { dispatchClientUiActions, LUNA_WORKSPACES } from './lunaUiActions.js'
 import { actionableNotifications, complianceDiaryItems, dismissNotification, normalizeNotificationPreferences, snoozeNotification } from './notifications.js'
 import { disablePushNotifications, enablePushNotifications, syncPushNotifications } from './notificationPush.js'
-import { mergeRemotePortfolio, serverVersionIsNewer } from './portfolioSync.js'
+import { createPortfolioSaveQueue } from './portfolioSaveQueue.js'
 import './multiCompany.css'
 import {
   COMPANY_FINANCIAL_KEYS, LEGACY_COMPANY_ID, calculateMultiCompanyPortfolio, companySettings,
@@ -1669,17 +1669,23 @@ function SettingsSwitch({ checked, disabled = false, label, onChange }) {
 }
 
 function PortfolioApp({ user, accessToken, onReady }) {
-  const [state, setState] = useState(null)
+  const [state, setRenderedState] = useState(null)
+  const stateRef = useRef(null)
+  const saveQueue = useRef(null)
+  // Register edits synchronously, before a remote result or page navigation can race them.
+  const setState = (update) => {
+    const next = typeof update === 'function' ? update(stateRef.current) : update
+    if (next === stateRef.current) return
+    stateRef.current = next
+    saveQueue.current?.edit(next)
+    setRenderedState(next)
+  }
   const [entitlement, setEntitlement] = useState(null)
   const [billingError, setBillingError] = useState('')
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [saveStatus, setSaveStatus] = useState('saved')
-  const loaded = useRef(false)
-  const lastServerUpdatedAt = useRef('')
-  const remoteApplying = useRef(false)
-  const savePending = useRef(false)
-  const writeConflict = useRef(false)
+  const recoveryKey = `btl-pending-portfolio-v1:${user.id}`
   const [editingId, setEditingId] = useState(null)
   const [pendingProperty, setPendingProperty] = useState(null)
   const sectionStorageKey = `btl-active-section:${user.id}`
@@ -1777,10 +1783,40 @@ function PortfolioApp({ user, accessToken, onReady }) {
 
   useEffect(() => {
     let active = true
-    loaded.current = false
-    writeConflict.current = false
-    setState(null)
+    stateRef.current = null
+    setRenderedState(null)
     setLoadError('')
+    const read = async () => {
+      const { data, error } = await supabase.from('portfolio_states').select('portfolio, updated_at').eq('user_id', user.id).maybeSingle()
+      if (error) throw error
+      return data ? { portfolio: data.portfolio, version: data.updated_at } : null
+    }
+    const queue = createPortfolioSaveQueue({
+      read,
+      write: async (snapshot, expectedVersion) => {
+        const { data, error } = expectedVersion
+          ? await supabase.from('portfolio_states')
+            .update({ portfolio: snapshot })
+            .eq('user_id', user.id)
+            .eq('updated_at', expectedVersion)
+            .select('updated_at').maybeSingle()
+          : await supabase.from('portfolio_states')
+            .insert({ user_id: user.id, portfolio: snapshot })
+            .select('updated_at').single()
+        if (error?.code === '23505' && !expectedVersion) return { conflict: true }
+        if (error) throw error
+        if (expectedVersion && !data) return { conflict: true }
+        return { version: data?.updated_at }
+      },
+      onState: (next) => { stateRef.current = next; setRenderedState(next) },
+      onStatus: setSaveStatus,
+      journal: {
+        get: () => JSON.parse(window.sessionStorage.getItem(recoveryKey) || 'null'),
+        set: (draft) => window.sessionStorage.setItem(recoveryKey, JSON.stringify(draft)),
+        remove: () => window.sessionStorage.removeItem(recoveryKey),
+      },
+    })
+    saveQueue.current = queue
     const loadPortfolio = async () => {
       try {
       const { data, error } = await supabase.from('portfolio_states').select('portfolio, updated_at').eq('user_id', user.id).maybeSingle()
@@ -1789,7 +1825,6 @@ function PortfolioApp({ user, accessToken, onReady }) {
         setLoadError(error.message)
         return
       }
-      lastServerUpdatedAt.current = data?.updated_at || ''
       const portfolioState = data?.portfolio || { properties: [], settings: {} }
       const storedProperties = Array.isArray(portfolioState.properties) ? portfolioState.properties : []
       const isEstablishedPortfolio = storedProperties.length > 0
@@ -1823,8 +1858,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
         loans: migratedLoans,
         comparisons: migratedRemortgageComparisons,
       })
-      loaded.current = true
-      setState({
+      queue.hydrate(portfolioState, {
         properties: mortgageMigration.properties,
         companies: companyState.companies,
         loans: mortgageMigration.loans,
@@ -1850,7 +1884,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
           companyCosts: Array.isArray(portfolioState.settings?.companyCosts) ? portfolioState.settings.companyCosts.map((item) => ({ ...item, taxDeductible: item.taxDeductible === true })) : [],
           extractions: Array.isArray(portfolioState.settings?.extractions) ? portfolioState.settings.extractions.map((item) => ({ ...item, taxDeductible: item.taxDeductible === true })) : [],
         },
-      })
+      }, data?.updated_at)
       } catch (loadFailure) {
         if (active) {
           console.error('Portfolio hydration failed', loadFailure)
@@ -1859,7 +1893,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
       }
     }
     loadPortfolio()
-    return () => { active = false }
+    return () => { active = false; queue.dispose(); if (saveQueue.current === queue) saveQueue.current = null }
   }, [user.id])
 
   const refreshEntitlement = async () => {
@@ -1888,75 +1922,44 @@ function PortfolioApp({ user, accessToken, onReady }) {
   }, [])
 
   useEffect(() => {
-    if (!state || !loaded.current || writeConflict.current) return undefined
-    if (remoteApplying.current) {
-      remoteApplying.current = false
-      return undefined
-    }
-    savePending.current = true
-    setSaveStatus('saving')
-    const timer = window.setTimeout(async () => {
-      const expectedVersion = lastServerUpdatedAt.current
-      // A background tab must not overwrite portfolio changes made by Luna or another device.
-      const { data, error } = expectedVersion
-        ? await supabase.from('portfolio_states')
-          .update({ portfolio: state })
-          .eq('user_id', user.id)
-          .eq('updated_at', expectedVersion)
-          .select('updated_at')
-          .maybeSingle()
-        : await supabase.from('portfolio_states')
-          .upsert({ user_id: user.id, portfolio: state }, { onConflict: 'user_id' })
-          .select('updated_at')
-          .single()
-      if (!error && data?.updated_at) lastServerUpdatedAt.current = data.updated_at
-      const conflict = Boolean(expectedVersion && !error && !data)
-      if (conflict) writeConflict.current = true
-      savePending.current = false
-      setSaveStatus(error || conflict ? 'error' : 'saved')
-    }, 600)
-    return () => window.clearTimeout(timer)
-  }, [state, user.id])
-
-  useEffect(() => {
-    let active = true
-    let syncing = false
-
-    const syncFromServer = async () => {
-      if (!active || syncing || !loaded.current || savePending.current || writeConflict.current) return
-      syncing = true
-      const { data, error } = await supabase
-        .from('portfolio_states')
-        .select('portfolio, updated_at')
-        .eq('user_id', user.id)
-        .maybeSingle()
-      syncing = false
-      if (!active || error || !data?.portfolio) return
-      if (!serverVersionIsNewer(data.updated_at, lastServerUpdatedAt.current)) return
-
-      lastServerUpdatedAt.current = data.updated_at || lastServerUpdatedAt.current
-      remoteApplying.current = true
-      setState((current) => mergeRemotePortfolio(current, data.portfolio))
-      setSaveStatus('saved')
-    }
-
-    const onFocus = () => { syncFromServer() }
+    const onFocus = () => { void saveQueue.current?.sync() }
     const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') syncFromServer()
+      if (document.visibilityState === 'visible') onFocus()
+    }
+    const onOnline = () => {
+      if (saveQueue.current?.hasPending()) void saveQueue.current.retry()
+      else onFocus()
+    }
+    const onBeforeUnload = (event) => {
+      if (!saveQueue.current?.hasPending()) return
+      event.preventDefault()
+      event.returnValue = ''
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('beforeunload', onBeforeUnload)
     const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') syncFromServer()
+      if (document.visibilityState === 'visible') onFocus()
     }, 15000)
-
     return () => {
-      active = false
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('beforeunload', onBeforeUnload)
       window.clearInterval(interval)
     }
   }, [user.id])
+
+  const signOutSafely = async () => {
+    const queue = saveQueue.current
+    if (queue?.hasPending()) {
+      const saved = await queue.flush()
+      if (!saved && !window.confirm('There are unsaved portfolio changes. Sign out and discard them anyway?')) return
+    }
+    const { error } = await supabase.auth.signOut()
+    if (!error) queue?.clearJournal()
+  }
 
   useEffect(() => {
     if (!state?.settings.pushNotificationsEnabled || state.settings.notificationsEnabled === false) return undefined
@@ -2487,7 +2490,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             aria-label="Open settings"
             title="Settings"
           ><Settings size={16} /></button>
-          <button className="sidebar-signout" onClick={() => supabase.auth.signOut()} aria-label="Sign out" title="Sign out"><LogOut size={16} /></button>
+          <button className="sidebar-signout" onClick={signOutSafely} aria-label="Sign out" title="Sign out"><LogOut size={16} /></button>
         </div>
       </aside>
 
@@ -2618,9 +2621,29 @@ function PortfolioApp({ user, accessToken, onReady }) {
         />
 
         <div className="content">
-          {writeConflict.current && saveStatus === 'error' && <div className="portfolio-write-conflict" role="alert">
-            This portfolio changed in another tab or device while you were editing. Your local changes were not saved.
-            Copy anything you need from this tab, then reload to get the latest saved version.
+          <div className="portfolio-save-status" role="status" aria-live="polite">
+            {saveStatus === 'saved' ? 'All changes saved' : saveStatus === 'saving' ? 'Saving changes…' : 'Unsaved changes'}
+          </div>
+          {saveStatus === 'error' && <div className="portfolio-write-conflict" role="alert">
+            Changes have not reached the server. Keep this tab open; retry when connected.
+            <button type="button" className="secondary-button small" onClick={() => void saveQueue.current?.retry()}>Retry save</button>
+          </div>}
+          {saveStatus === 'conflict' && <div className="portfolio-write-conflict" role="alert">
+            Another device changed the same data. Your edits are still here. Independent edits are merged automatically; choose which version to use for overlapping changes.
+            <button type="button" className="secondary-button small" onClick={() => { if (window.confirm('Keep your version of conflicting fields or collections? This replaces the server version of those conflicts only.')) void saveQueue.current?.retry('local') }}>Keep my conflicting changes</button>
+            <button type="button" className="secondary-button small" onClick={() => { if (window.confirm('Use the server version of conflicting fields or collections? Your conflicting edits will be discarded.')) void saveQueue.current?.retry('server') }}>Use server for conflicts</button>
+          </div>}
+          {saveStatus === 'recovery' && <div className="portfolio-write-conflict" role="alert">
+            A recovery draft could not be applied because its records are no longer available. Saving is paused to protect the draft.
+            <button type="button" className="secondary-button small" onClick={() => {
+              const draft = window.sessionStorage.getItem(recoveryKey)
+              if (!draft) return
+              const url = URL.createObjectURL(new Blob([draft], { type: 'application/json' }))
+              const link = document.createElement('a')
+              link.href = url; link.download = 'portfolio-recovery-draft.json'; link.click()
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+            }}>Download recovery draft</button>
+            <button type="button" className="secondary-button small" onClick={() => { if (window.confirm('Discard the unrecoverable session draft?')) saveQueue.current?.discardUnrecoverableDraft() }}>Discard draft and resume saving</button>
           </div>}
           <section className="hero-row">
             <div className="hero-copy">
@@ -2973,10 +2996,10 @@ function PortfolioApp({ user, accessToken, onReady }) {
         userId={user.id}
         uiActionContext={{ properties: state.properties, accountType: state.settings.accountType }}
         onPortfolioChange={(portfolio, updatedAt) => {
-          if (updatedAt) lastServerUpdatedAt.current = updatedAt
-          writeConflict.current = false
-          remoteApplying.current = true
-          setState((current) => mergeRemotePortfolio(current, portfolio))
+          // Never replace pending local edits with a Luna response. The next
+          // version-checked save will rebase against that server revision.
+          if (updatedAt) saveQueue.current?.acceptRemote({ portfolio, version: updatedAt })
+          else void saveQueue.current?.sync()
         }}
         onUiActions={handleLunaUiActions}
       />
