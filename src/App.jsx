@@ -11,6 +11,7 @@ import { calculatePortfolio, calculateProperty, currency, percent, projectPortfo
 import { applySimulatedVoids } from './voidSimulation.js'
 import './voidSimulation.css'
 import { calendarDate, dateInputValue } from './dateUtils.js'
+import { isOverdueComplianceDate } from './complianceDateStatus.js'
 import {
   activeOfficers, activePsc, companyDeadlines, formatCompanyAddress,
   identityVerificationSummary, officialCompanyUrl, outstandingCharges,
@@ -117,10 +118,10 @@ const propertyGroups = [
   ]},
   { title: 'Compliance & timing', description: 'Remortgage and statutory safety dates', tone: 'amber', emptyLabel: 'No compliance dates have been added yet.', emptyEditField: 'gasExpiry', rows: [
     ['Call broker', (p) => shortDate(p.brokerDate), 'date', false, null, null, 'brokerDate'],
-    ['Gas certificate expiry', (p) => shortDate(p.gasExpiry), 'date', true, 'gasExpiry', null, 'gasExpiry'],
-    ['EICR expiry', (p) => shortDate(p.eicrExpiry), 'date', true, 'eicrExpiry', null, 'eicrExpiry'],
-    ['PAT testing expiry', (p) => shortDate(p.patExpiry), 'date', true, 'patExpiry', null, 'patExpiry'],
-    ['EPC expiry', (p) => shortDate(p.epcExpiry), 'date', true, 'epcExpiry', null, 'epcExpiry'],
+    ['Gas certificate expiry', (p) => shortDate(p.gasExpiry), 'date', false, 'gasExpiry', null, 'gasExpiry'],
+    ['EICR expiry', (p) => shortDate(p.eicrExpiry), 'date', false, 'eicrExpiry', null, 'eicrExpiry'],
+    ['PAT testing expiry', (p) => shortDate(p.patExpiry), 'date', false, 'patExpiry', null, 'patExpiry'],
+    ['EPC expiry', (p) => shortDate(p.epcExpiry), 'date', false, 'epcExpiry', null, 'epcExpiry'],
   ]},
 ]
 
@@ -295,10 +296,16 @@ function PropertyMetricEditButton({ property, label, editField, onEdit }) {
   return <button type="button" className="property-metric-edit" aria-label={`${actionLabel} for ${property.name}`} onClick={() => onEdit(property.id, editField)}><Pencil size={13} /></button>
 }
 
+function PropertyMetricDisplay({ property, getter, supportKey }) {
+  const value = getter(property)
+  if (!isOverdueComplianceDate(property, supportKey)) return value
+  return <span className="negative" title="Overdue — review the recorded date" aria-label={`${value} — overdue`} style={{ fontWeight: 650 }}>{value}</span>
+}
+
 function PropertyMetricValue({ property, label, getter, kind, editField, supportKey, onEdit }) {
   const supported = propertyMetricSupported(property, supportKey)
   return <span className={`property-metric-value ${supported ? '' : 'missing'}`}>
-    {supported ? getter(property) : <span className="property-metric-missing">Not added</span>}
+    {supported ? <PropertyMetricDisplay property={property} getter={getter} supportKey={supportKey} /> : <span className="property-metric-missing">Not added</span>}
     <PropertyMetricEditButton property={property} label={label} editField={editField} onEdit={onEdit} />
   </span>
 }
@@ -539,7 +546,6 @@ function OverviewPropertyRow({ property, onEdit, onClone, onToggle }) {
         aria-label={`${expanded ? 'Collapse' : 'Expand'} ${property.name} property overview`}
         onClick={() => setExpanded((current) => !current)}
       >
-        <span className="overview-property-row-index">{property.name.replace(/\D/g, '') || '•'}</span>
         <span className="overview-property-row-identity">
           <b>{property.name}</b>
           <small>{subtitle}</small>
@@ -2421,7 +2427,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             </>}
             <small>YOUR BTLS</small>
             {calculated.map((p) => <div key={p.id} className={`property-nav-row ${p.active ? 'included' : 'excluded'}`}>
-              <button className="property-nav" onClick={() => { setSection('Properties'); setSearch(p.name); setMobilePropertyId(p.id); setMobileNavOpen(false) }}><i>{p.name.replace(/\D/g, '')}</i><span>{p.name}<small>{p.postcode}</small></span></button>
+              <button className="property-nav" onClick={() => { setSection('Properties'); setSearch(p.name); setMobilePropertyId(p.id); setMobileNavOpen(false) }}><span>{p.name}<small>{p.postcode}</small></span></button>
               <button
                 type="button"
                 className={`property-nav-void ${p.simulatedVoid ? 'is-void' : 'is-rented'}`}
@@ -2885,7 +2891,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
                     </button>
                   </header>
                   {!collapsed && <div className="mobile-property-group-list">
-                    {mobileProperty ? (rows.length ? rows.map(([label, getter, kind, advanced, editField, help, supportKey]) => <div className={`mobile-property-row ${advanced ? 'advanced' : ''}`} key={label}><span className="property-metric-label">{label}<PropertyMetricHelp label={label} help={help} /></span><span className="mobile-property-row-value"><strong className={`${kind} ${label === 'Operating cash flow / month' ? (mobileProperty.operatingCashflow >= 0 ? 'property-cashflow-positive' : 'property-cashflow-negative') : ''}`}>{getter(mobileProperty)}</strong><PropertyMetricEditButton property={mobileProperty} label={label} editField={editField} onEdit={openPropertyEditor} /></span></div>) : <div className="mobile-property-empty property-group-empty"><span>{group.emptyLabel}</span><button type="button" className="text-button" onClick={() => openPropertyEditor(mobileProperty.id, group.emptyEditField)}><Plus size={14} /> Add details</button></div>) : <div className="mobile-property-empty">No BTL selected</div>}
+                    {mobileProperty ? (rows.length ? rows.map(([label, getter, kind, advanced, editField, help, supportKey]) => <div className={`mobile-property-row ${advanced ? 'advanced' : ''}`} key={label}><span className="property-metric-label">{label}<PropertyMetricHelp label={label} help={help} /></span><span className="mobile-property-row-value"><strong className={`${kind} ${label === 'Operating cash flow / month' ? (mobileProperty.operatingCashflow >= 0 ? 'property-cashflow-positive' : 'property-cashflow-negative') : ''}`}><PropertyMetricDisplay property={mobileProperty} getter={getter} supportKey={supportKey} /></strong><PropertyMetricEditButton property={mobileProperty} label={label} editField={editField} onEdit={openPropertyEditor} /></span></div>) : <div className="mobile-property-empty property-group-empty"><span>{group.emptyLabel}</span><button type="button" className="text-button" onClick={() => openPropertyEditor(mobileProperty.id, group.emptyEditField)}><Plus size={14} /> Add details</button></div>) : <div className="mobile-property-empty">No BTL selected</div>}
                   </div>}
                 </section>
               })}

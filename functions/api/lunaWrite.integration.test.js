@@ -99,3 +99,61 @@ describe('Luna authenticated writes and concurrent state', () => {
     expect(writes).toBe(0)
   })
 })
+
+describe('Luna recoverable tool failures', () => {
+  it('returns actionable validation feedback to the model and retries without saving rejected changes', async () => {
+    let modelCall = 0
+    let writes = 0
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?') && !options.method)
+        return Response.json([{ portfolio: base(), updated_at: '2026-10-10T10:00:00.000Z' }])
+      if (href.includes('/rest/v1/portfolio_states?') && options.method === 'PATCH') {
+        writes++
+        return Response.json([{ portfolio: JSON.parse(options.body).portfolio, updated_at: '2026-10-10T10:01:00.000Z' }])
+      }
+      if (href.endsWith('/responses')) {
+        const step = modelCall++
+        if (step === 0) return Response.json(call('property.update', 'BTL1', { nonexistentField: 1000 }))
+        if (step === 1) {
+          const feedback = JSON.parse(JSON.parse(options.body).input.at(-1).output)
+          expect(feedback).toMatchObject({ ok: false, code: 'invalid_action', retryable: true })
+          expect(feedback.error).toMatch(/Unsupported property field/)
+          return Response.json(call('property.update', 'BTL1', { rent: 1100 }))
+        }
+        return Response.json(answer('Rent updated.'))
+      }
+      throw new Error('Unexpected request')
+    })
+    const { status, body } = await run(fetchMock, 'Lower BTL1 rent to 1100')
+    expect(status).toBe(200)
+    expect(writes).toBe(1)
+    expect(body.portfolio.properties[0].rent).toBe(1100)
+  })
+
+  it('returns persisted changes if a later tool repeatedly fails', async () => {
+    let modelCall = 0
+    let writes = 0
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const href = String(url)
+      if (href.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' })
+      if (href.includes('/rest/v1/portfolio_states?') && !options.method)
+        return Response.json([{ portfolio: base(), updated_at: '2026-10-10T10:00:00.000Z' }])
+      if (href.includes('/rest/v1/portfolio_states?') && options.method === 'PATCH') {
+        writes++
+        return Response.json([{ portfolio: JSON.parse(options.body).portfolio, updated_at: '2026-10-10T10:01:00.000Z' }])
+      }
+      if (href.endsWith('/responses')) return Response.json(modelCall++ === 0
+        ? call('property.update', 'BTL1', { rent: 1100 })
+        : call('property.update', 'MISSING', { rent: 1200 }))
+      throw new Error('Unexpected request')
+    })
+    const { status, body } = await run(fetchMock, 'Update several properties')
+    expect(status).toBe(200)
+    expect(writes).toBe(1)
+    expect(body.changed).toBe(true)
+    expect(body.portfolio.properties[0].rent).toBe(1100)
+    expect(body.message).toContain('Remaining request not completed')
+  })
+})

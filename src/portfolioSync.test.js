@@ -8,6 +8,13 @@ describe('cross-device portfolio sync', () => {
     expect(serverVersionIsNewer('2026-09-04T20:00:00Z', '2026-09-04T20:00:00Z')).toBe(false)
   })
 
+  it('compares sub-millisecond revisions across equivalent timezone formats', () => {
+    expect(serverVersionIsNewer('2026-09-04T21:00:00.123457+01:00', '2026-09-04T20:00:00.123456Z')).toBe(true)
+    expect(serverVersionIsNewer('2026-09-04T20:00:00.123456Z', '2026-09-04T21:00:00.123457+01:00')).toBe(false)
+    expect(serverVersionIsNewer('2026-09-04T20:00:00.123Z', '2026-09-04T21:00:00.123000+01:00')).toBe(false)
+    expect(serverVersionIsNewer('2026-09-04T20:00:00.000001Z', '2026-09-04T20:00:00Z')).toBe(true)
+  })
+
   it('takes remote collections while retaining local default settings not present remotely', () => {
     const merged = mergeRemotePortfolio(
       { expenses: [{ id: 'old' }], settings: { theme: 'light', bufferMonths: 6 } },
