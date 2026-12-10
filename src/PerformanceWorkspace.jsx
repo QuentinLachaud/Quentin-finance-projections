@@ -252,6 +252,7 @@ export default function PerformanceWorkspace({
   settings = {},
   onAssumptionChange,
   selectionRequest = null,
+  bankRefreshKey = 0,
 }) {
   const activeProperties = properties.filter((property) => property?.active !== false)
   const [scope, setScope] = useState('portfolio')
@@ -264,7 +265,7 @@ export default function PerformanceWorkspace({
   const [deleteId, setDeleteId] = useState('')
   const [dragState, setDragState] = useState(null)
   const updateNodes = useRef(new Map())
-  const bankData = useBankPerformanceData(user?.id)
+  const bankData = useBankPerformanceData(user?.id, bankRefreshKey)
 
   useEffect(() => {
     const propertyId = selectionRequest?.propertyId

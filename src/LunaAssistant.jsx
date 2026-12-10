@@ -33,7 +33,7 @@ const initialMessages = (userId) => {
     : [assistantMessage(LUNA_GREETING, false)]
 }
 
-export default function LunaAssistant({ accessToken, userId, onPortfolioChange, onUiActions, uiActionContext = {} }) {
+export default function LunaAssistant({ accessToken, userId, onPortfolioChange, onUiActions, onBankChange, uiActionContext = {} }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState(() => initialMessages(userId))
@@ -77,6 +77,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     const result = await response.json().catch(() => ({}))
     if (!response.ok) throw new Error(result.error || 'Luna could not complete that request.')
     if (result.portfolio) onPortfolioChange?.(result.portfolio, result.updatedAt || null)
+    if (result.bankChanged === true) onBankChange?.()
     if (Array.isArray(result.uiActions) && result.uiActions.length) onUiActions?.(result.uiActions)
     return result
   }

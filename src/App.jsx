@@ -1713,6 +1713,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(() => new URLSearchParams(window.location.search).get('notifications') === '1')
   const [lunaPropertySelection, setLunaPropertySelection] = useState(null)
+  const [bankRefreshKey, setBankRefreshKey] = useState(0)
   const [lunaAcquisitionRequest, setLunaAcquisitionRequest] = useState(null)
   const [pushStatus, setPushStatus] = useState('idle')
   const [privateIncomePromptOpen, setPrivateIncomePromptOpen] = useState(false)
@@ -2913,6 +2914,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
           </>}
 
           {section === 'Performance' && <PerformanceWorkspace
+            bankRefreshKey={bankRefreshKey}
             user={user}
             properties={focusedCalculated}
             loans={state.loans || []}
@@ -2941,11 +2943,11 @@ function PortfolioApp({ user, accessToken, onReady }) {
 
           {section === 'Plan & billing' && <><BillingWorkspace entitlement={effectiveEntitlement} onRefresh={refreshEntitlement} />{billingError && <p className="billing-message error billing-load-error">{billingError}</p>}</>}
 
-          {section === 'Company Financial Summary' && <CompanyFinancialSummaryWorkspace key={activeCompany.id} bankTransactionsScoped={state.companies.length === 1} user={user} properties={focusedProperties} loans={state.loans || []} tenants={focusedTenants} settings={effectiveSettings} />}
+          {section === 'Company Financial Summary' && <CompanyFinancialSummaryWorkspace key={activeCompany.id} bankRefreshKey={bankRefreshKey} bankTransactionsScoped={state.companies.length === 1} user={user} properties={focusedProperties} loans={state.loans || []} tenants={focusedTenants} settings={effectiveSettings} />}
 
           {section === 'Banking' && <>
             {isCompanyAccount && state.companies.length > 1 && <p className="panel company-bank-warning">Bank connections are account-wide. Accounts are not assigned to companies yet, so automatic bank cash updates are disabled to avoid mixing legal entities.</p>}
-            <BankWorkspace user={user} properties={calculated} tenants={state.tenants} onCashHeldChange={updateConnectedCashHeld} />
+            <BankWorkspace bankRefreshKey={bankRefreshKey} user={user} properties={calculated} tenants={state.tenants} onCashHeldChange={updateConnectedCashHeld} />
           </>}
 
           {section === 'Projections' && <>
@@ -3015,6 +3017,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
           if (updatedAt) saveQueue.current?.acceptRemote({ portfolio, version: updatedAt })
           else void saveQueue.current?.sync()
         }}
+        onBankChange={() => setBankRefreshKey((current) => current + 1)}
         onUiActions={handleLunaUiActions}
       />
 

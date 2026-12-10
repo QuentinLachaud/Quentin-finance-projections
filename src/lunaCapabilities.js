@@ -25,7 +25,7 @@ import { calculateProperty, calculatePortfolio, projectPortfolio } from './calcu
 import { withPropertyLoans, summarizePropertyLoans } from './loans.js'
 import { propertyOperatingCashflow } from './portfolioFields.js'
 import { complianceDiaryItems, actionableNotifications, dismissNotification, snoozeNotification } from './notifications.js'
-import { normalizeDocumentMeta } from './documents.js'
+import { normalizeDocumentMeta, isDocumentEntry, DOCUMENT_TYPES, normalizeRenamedFileName } from './documents.js'
 import { createAcquisition, nextAcquisitionName, reorderAcquisitions } from './acquisition.js'
 import { createRemortgageComparison, duplicateRemortgageComparison, updateRemortgageScenario, compareRemortgageScenarios } from './remortgage.js'
 import { createPerformanceEvent, normalizePerformanceEvent, PERFORMANCE_EVENT_TYPES } from './performance.js'
@@ -67,6 +67,9 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
   'portfolio.batch',
   'property.context',
   'expense.filtered',
+  'document.list',
+  'document.get',
+  'document.update',
   'timeline.view',
   'property.list',
   'property.get',
@@ -176,7 +179,7 @@ const TENANT_FIELDS = new Set([
 
 const EXPENSE_FIELDS = new Set([
   'date', 'property', 'category', 'amount', 'description', 'recurrence',
-  'notes', 'receiptLink', 'document',
+  'notes', 'receiptLink',
 ])
 
 const LOAN_FIELDS = new Set([
@@ -458,6 +461,79 @@ const findComplianceEvent = (state, ref) => {
   const matches = events.filter((event) => event.key === ref || referenceKey(event.propertyName + ' ' + event.label) === referenceKey(ref))
   if (matches.length !== 1) throw new Error('Reminder not found or ambiguous: ' + ref)
   return matches[0]
+}
+
+const documentResult = (entry) => {
+  const { storagePath, ...meta } = normalizeDocumentMeta(entry.document)
+  return { id: entry.id, date: entry.date, amount: entry.amount, category: entry.category, description: entry.description, property: entry.property, ...meta, fileAttached: Boolean(storagePath) }
+}
+const storedDocuments = (state) => state.expenses.filter(isDocumentEntry).map(documentResult)
+const documentEntry = (state, target) => {
+  const match = requireEntity(storedDocuments(state), target, 'Document', ['title', 'fileName', 'description'])
+  return state.expenses.find((item) => item.id === match.id)
+}
+const documentList = (state, target, data) => {
+  if (Object.keys(data).some((key) => !['query', 'type', 'contractor', 'property', 'limit', 'offset'].includes(key))) throw new Error('Unsupported document filter.')
+  const property = target || data.property ? resolveProperty(state, target || data.property) : null
+  const contractor = data.contractor ? requireEntity(state.contractors, data.contractor, 'Contractor', ['name', 'companyName']) : null
+  if (data.type && !DOCUMENT_TYPES.includes(data.type)) throw new Error('Unsupported document type.')
+  const query = lower(data.query)
+  const limit = data.limit === undefined ? 40 : Number(data.limit), offset = data.offset === undefined ? 0 : Number(data.offset)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 100000) throw new Error('Document pagination is invalid.')
+  const matched = storedDocuments(state).filter((item) =>
+    (!property || (item.association.kind === 'property' && item.association.id === String(property.id))) &&
+    (!contractor || item.contractorId === String(contractor.id)) &&
+    (!data.type || item.type === data.type) &&
+    (!query || [item.title, item.fileName, item.description, item.category].some((value) => lower(value).includes(query))))
+  return { total: matched.length, items: matched.slice(offset, offset + limit), nextOffset: matched.length > offset + limit ? offset + limit : null,
+    note: 'Stored attachment metadata only; file contents have not been read.' }
+}
+const updatedDocument = (state, entry, data) => {
+  const patch = patchFrom(data, new Set(['title', 'fileName', 'type', 'tagIds', 'contractor', 'association']))
+  const meta = normalizeDocumentMeta(entry.document)
+  const next = { ...entry, document: { ...entry.document } }
+  if (hasOwn(patch, 'title')) {
+    if (typeof patch.title !== 'string' || !patch.title.trim() || patch.title.length > 200) throw new Error('Invalid document title.')
+    next.document.title = patch.title.trim()
+    if (entry.description === meta.title) next.description = next.document.title
+  }
+  if (hasOwn(patch, 'fileName')) {
+    if (typeof patch.fileName !== 'string' || patch.fileName.length > 200) throw new Error('Invalid document display filename.')
+    const name = normalizeRenamedFileName(patch.fileName, meta.fileName)
+    if (!name) throw new Error('Invalid document display filename.')
+    next.document.fileName = name
+  }
+  if (hasOwn(patch, 'type')) {
+    if (!DOCUMENT_TYPES.includes(patch.type)) throw new Error('Unsupported document type.')
+    next.document.type = patch.type
+  }
+  if (hasOwn(patch, 'tagIds')) {
+    if (!Array.isArray(patch.tagIds) || patch.tagIds.length > 50 || patch.tagIds.some((id) => typeof id !== 'string' || !state.contractorTags.some((tag) => tag.id === id))) throw new Error('Invalid document tag IDs.')
+    next.document.tagIds = [...new Set(patch.tagIds)]
+  }
+  if (hasOwn(patch, 'contractor')) {
+    if (patch.contractor === null || patch.contractor === '') next.document.contractorId = ''
+    else next.document.contractorId = String(requireEntity(state.contractors, patch.contractor, 'Contractor', ['name', 'companyName']).id)
+  }
+  if (hasOwn(patch, 'association')) {
+    const association = patch.association
+    if (!association || typeof association !== 'object' || Array.isArray(association)
+      || Object.keys(association).some((key) => !['kind', 'property'].includes(key))) throw new Error('Invalid document association.')
+    if (association.kind === 'property') {
+      const property = resolveProperty(state, association.property)
+      next.document.association = { kind: 'property', id: String(property.id), label: property.name || 'BTL' }
+      next.property = property.name || 'All'
+    } else if (association.kind === 'unassigned' && !association.property) {
+      next.document.association = { kind: 'unassigned', id: '', label: '' }
+      next.property = 'All'
+    } else if (association.kind === 'company' && !association.property) {
+      if (state.settings.accountType === 'private' || (state.companies || []).length > 1) throw new Error('Company document association is not unambiguous. Use the document workspace.')
+      const company = companyRecord(state)
+      next.document.association = { kind: 'company', id: 'company', label: company.name || 'Company' }
+      next.property = 'All'
+    } else throw new Error('Unsupported document association.')
+  }
+  return next
 }
 
 const linkedExpenses = (state, property) => state.expenses.filter((entry) => {
@@ -832,7 +908,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     const actions = data.actions
     if (!Array.isArray(actions) || actions.length < 1 || actions.length > 12) throw new Error('Batch must contain 1 to 12 actions.')
     if (actions.some((action) => !action || typeof action !== 'object' || action.operation === 'portfolio.batch'
-      || !LUNA_PHASE_ONE_OPERATIONS.includes(action.operation) || !/^(property|tenant|loan|expense|contractor|contractor_tag|settings|company_cost|extraction|timeline|acquisition|remortgage|performance_event|notification|next_btl)\.(create|update|delete|set_active|clone|duplicate|reorder|dismiss|snooze)$/.test(action.operation))) {
+      || !LUNA_PHASE_ONE_OPERATIONS.includes(action.operation) || !/^(property|tenant|loan|expense|document|contractor|contractor_tag|settings|company_cost|extraction|timeline|acquisition|remortgage|performance_event|notification|next_btl)\.(create|update|delete|set_active|clone|duplicate|reorder|dismiss|snooze)$/.test(action.operation))) {
       throw new Error('Unsupported operation in portfolio batch.')
     }
     if (!confirmed && actions.some((action) => LUNA_DESTRUCTIVE_OPERATIONS.has(action.operation))) {
@@ -864,6 +940,14 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
   }
   if (operation === 'tenant.list') return readResult(state.tenants)
   if (operation === 'tenant.get') return readResult(requireEntity(state.tenants, target, 'Tenant', ['name', 'email', 'phone']))
+  if (operation === 'document.list') return readResult(documentList(state, target, data))
+  if (operation === 'document.get') return readResult(documentResult(documentEntry(state, target)))
+  if (operation === 'document.update') {
+    const previous = documentEntry(state, target)
+    const entry = updatedDocument(state, previous, data)
+    state.expenses = state.expenses.map((item) => item.id === entry.id ? entry : item)
+    return writeResult(state, 'Updated document metadata for ' + (entry.document.title || entry.document.fileName) + '.', { entity: documentResult(entry) })
+  }
   if (operation === 'expense.list') return readResult(state.expenses)
   if (operation === 'expense.get') return readResult(requireEntity(state.expenses, target, 'Expense', ['description', 'category']))
   if (operation === 'expense.summary') return readResult(summarizeExpenses(state.expenses))
@@ -1128,6 +1212,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
 
   if (operation === 'expense.update') {
     const previous = requireEntity(state.expenses, target, 'Expense', ['description', 'category'])
+    if (isDocumentEntry(previous) && hasOwn(data, 'property')) throw new Error('Use document.update to change the association of an attached document.')
     const expense = { ...previous, ...patchFrom(data, EXPENSE_FIELDS) }
     state.expenses = state.expenses.map((item) => item.id === expense.id ? expense : item)
     return writeResult(state, `Updated expense/cash-flow entry ${targetLabel(expense, expense.id)}.`, { entity: expense })
@@ -1135,6 +1220,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
 
   if (operation === 'expense.delete') {
     const expense = requireEntity(state.expenses, target, 'Expense', ['description', 'category'])
+    if (isDocumentEntry(expense)) throw new Error('Use Documents & Expenses to delete a stored file and its record together. Luna cannot delete the binary file safely.')
     const pending = requiresConfirmation(operation, confirmed, state, `delete expense/cash-flow entry ${targetLabel(expense, expense.id)}`)
     if (pending) return pending
     state.expenses = state.expenses.filter((item) => item.id !== expense.id)

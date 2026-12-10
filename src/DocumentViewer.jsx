@@ -2,6 +2,8 @@ import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Download, ExternalLink, FileImage, FileText, LoaderCircle, Minus, Pencil, Plus, X } from 'lucide-react'
 import { createStoredDocumentUrl } from './documentStorage.js'
+import { normalizeRenamedFileName } from './documents.js'
+export { normalizeRenamedFileName } from './documents.js'
 
 const textLike = new Set(['text/plain', 'text/csv', 'text/rtf', 'application/rtf'])
 const clampZoom = (value) => Math.min(4, Math.max(1, Number(value) || 1))
@@ -12,20 +14,6 @@ export const documentPreviewKind = (document = {}) => {
   if (mime === 'application/pdf') return 'pdf'
   if (textLike.has(mime)) return 'text'
   return 'file'
-}
-
-export const normalizeRenamedFileName = (nextName, currentName = '') => {
-  const currentExtension = String(currentName || '').trim().match(/\.[^.]+$/)?.[0] || ''
-  const cleaned = String(nextName ?? '')
-    .trim()
-    .replace(/[\\/<>:"|?*\u0000-\u001f]+/g, '-')
-    .replace(/\s+/g, ' ')
-    .replace(/-+/g, '-')
-    .slice(0, 120)
-    .trim()
-  if (!cleaned) return ''
-  const hasExtension = /\.[^.]+$/.test(cleaned)
-  return hasExtension || !currentExtension ? cleaned : `${cleaned}${currentExtension}`
 }
 
 const fileSize = (bytes) => {

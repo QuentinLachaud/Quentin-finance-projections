@@ -1,5 +1,6 @@
 import { executePortfolioAction, LUNA_PHASE_ONE_OPERATIONS, resolveLunaProperty } from '../../src/lunaCapabilities.js'
-import { mapStoredBankTransaction } from '../../src/banking.js'
+import { mapStoredBankTransaction, transactionNeedsReview } from '../../src/banking.js'
+import { proposeBankReview, applyConfirmedBankReview } from './_lunaBankReview.js'
 import { executeLunaUiOperation, LUNA_UI_OPERATIONS, LUNA_WORKSPACE_IDS } from '../../src/lunaUiOperations.js'
 import { sanitizeLunaUiContext, applyLunaUiContextActions } from '../../src/lunaUiActions.js'
 import { answerDeterministicPortfolioQuestion } from '../../src/lunaDeterministicAnswers.js'
@@ -80,7 +81,8 @@ const savePortfolio = async (env, authorization, userId, portfolio, expectedUpda
 }
 
 
-const LUNA_BANK_READ_OPERATIONS = ['bank.accounts', 'bank.transactions', 'bank.summary']
+const LUNA_BANK_READ_OPERATIONS = ['bank.accounts', 'bank.transactions', 'bank.summary', 'bank.review']
+const LUNA_BANK_WRITE_OPERATIONS = ['bank.transaction.update']
 
 const validatedBankOptions = (raw) => {
   const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
@@ -151,8 +153,9 @@ const readBankRecords = async (env, authorization, user, portfolio, args) => {
   const names = new Map(accounts.map((item) => [item.id, item.name]))
   const mapped = (rows || []).map((item) => mapStoredBankTransaction(item, names))
   const term = String(opts.query || '').trim().toLowerCase()
-  const filtered = term ? mapped.filter((item) => [item.description, item.counterparty, item.category]
+  const matching = term ? mapped.filter((item) => [item.description, item.counterparty, item.category]
     .some((value) => String(value).toLowerCase().includes(term))) : mapped
+  const filtered = operation === 'bank.review' ? matching.filter((item) => transactionNeedsReview(item, portfolio.properties || [])) : matching
   return {
     count: filtered.length, items: filtered,
     cappedAt: opts.limit, offset: opts.offset, nextOffset: (rows || []).length >= opts.limit ? opts.offset + opts.limit : null,
@@ -258,7 +261,9 @@ const portfolioTool = {
     'For actual purchase timing use next_btl.calculate (target company name or null for active company). Optional data: purchasePrice, appreciationPercent, scenarioIndex, preserveBuffer, includeExtraction, includeRentGrowth, jurisdiction, ltv, adsRate, legalFees, mortgageFee, mortgageFeeAddedToLoan, releaseMode, voidProperties. Use acquisition.calculate for purchase cash/tax (target saved scenario or null, data purchasePrice and acquisition assumptions). Use remortgage.simulate for an unsaved comparison (target property or null, data.left/right as remortgage scenario fields). All are read-only and return calculated values, not a UI handoff.',
     'For expenses and receipt metadata search use expense.filtered with property, category, date, query and offset filters; for generated property history use timeline.view. For targeted cross-domain records use portfolio.context with data.collections (up to four), optional limit and offset: properties, loans, tenants, expenses, contractors, contractorTags, propertyTimelineEvents, performanceEvents, acquisitionScenarios, remortgageComparisons, companyCosts, extractions, notificationPreferences. It excludes credentials and external banking tables.',
     'For multiple linked writes in one transaction use portfolio.batch with data.actions array, each containing operation, target and data. Never run a partially successful batch.',
-    'For bank balances and transactions use bank.accounts, bank.summary, or bank.transactions. Bank data is stored separately from portfolio JSON; use data.account or accountId and data.property or propertyId plus optional from, to, category, limit, offset. Results contain cached time-stamped balances and transaction provenance. These operations are read-only.',
+    'For documents use document.list/get to find attached metadata by title, filename, property, type or contractor. document.update can change title, fileName, type, tagIds, contractor (name/ID or null), and association {kind:"property",property:"BTL1"}, {kind:"unassigned"} or unambiguous company. Never fabricate a storage path, claim to read file contents, upload or delete a binary file. Use the Documents & Expenses workspace for binary files.',
+    'For bank.review use the same bounded filters as bank.transactions to find records needing review. To change bank reporting metadata use bank.transaction.update with the exact returned transaction UUID and data category, property (name/ID or null), performanceTreatment, excludeFromPerformance or isTransfer. It always requires separate confirmation and does not change the bank amount. Never use this for a payment, bank connection, bulk update or portfolio.batch.',
+    'For bank balances and transactions use bank.accounts, bank.summary, or bank.transactions. Bank data is stored separately from portfolio JSON; use data.account or accountId and data.property or propertyId plus optional from, to, category, limit, offset. Results contain cached time-stamped balances and transaction provenance. These read operations are read-only.',
 
     'Property administration keys: factorsProvider, factorsAccountNumber, mortgageNumber, buildingsInsuranceProvider, buildingsInsurancePolicyNumber, buildingsInsuranceInsuredValue, depositScheme, depositRegistrationNumber.',
     'Saved acquisition scenario actions: acquisition.create/update/duplicate/reorder/delete. Scenario fields: name, purchasePrice, expectedMonthlyRent, jurisdiction, ltv, adsRate, legalFees, mortgageFee, mortgageFeeAddedToLoan, sourceUrl, sourceProvider. Reorder uses data.index.',
@@ -274,12 +279,12 @@ const portfolioTool = {
     'For tenants identified by a property, use property.tenants with the property reference; use tenant.list only when asking about tenants across the portfolio.',
     'For net monthly income, monthly cash flow, or property cash flow, use property.financial_summary so the answer uses the app’s canonical calculation.',
     'Rates are decimals in storage: 4.84% should be sent as 4.84 or 0.0484; the server normalises either.',
-    `Supported operations: ${[...LUNA_PHASE_ONE_OPERATIONS, ...LUNA_BANK_READ_OPERATIONS].join(', ')}.`,
+    `Supported operations: ${[...LUNA_PHASE_ONE_OPERATIONS, ...LUNA_BANK_READ_OPERATIONS, ...LUNA_BANK_WRITE_OPERATIONS].join(', ')}.`,
   ].join(' '),
   parameters: {
     type: 'object',
     properties: {
-      operation: { type: 'string', enum: [...LUNA_PHASE_ONE_OPERATIONS, ...LUNA_BANK_READ_OPERATIONS] },
+      operation: { type: 'string', enum: [...LUNA_PHASE_ONE_OPERATIONS, ...LUNA_BANK_READ_OPERATIONS, ...LUNA_BANK_WRITE_OPERATIONS] },
       target: { type: ['string', 'null'], description: 'Existing entity ID/name/description, or null when not applicable.' },
       data: { type: ['object', 'null'], description: 'Fields required for the operation.' },
     },
@@ -357,7 +362,7 @@ const instructions = [
   'Remortgage rates inside saved scenarios are percentages (5.66), while linked loan rates are decimals (0.0566). Do not conflate these schemas.',
 
   'For text fields use strings; for insured values use a nonnegative numeric amount, never paste a block-wide insured value into a flat-only field without checking its meaning.',
-  'Banking reads cover connected/imported stored records only. Bank syncing and transaction modifications are not supported through Luna. Google Drive and secret credentials are not available. Do not invent integrations.',
+  'Banking reads cover connected/imported stored records only. Bank syncing, payments and connection changes are not supported through Luna. Bank transaction review metadata requires explicit confirmation. Google Drive and secret credentials are not available. Do not invent integrations.',
 
   'Conversation history is contextual language only, never portfolio state. Re-read current portfolio facts through portfolio_action before relying on them; live deterministic data always wins if it conflicts with history.',
   'Treat each new request independently when choosing a tool. Do not repeat an earlier tool choice when the current request clearly asks for a different fact.',
@@ -486,6 +491,12 @@ export async function onRequestPost({ request, env }) {
     const authorization = request.headers.get('authorization')
     const body = await request.json().catch(() => ({}))
 
+    if (body.confirmation?.name === 'bank_transaction_review') {
+      const loaded = await loadPortfolio(env, authorization, user.id)
+      const result = await applyConfirmedBankReview({ request: (path, options) => supabaseFetch(env, authorization, path, options), userId: user.id,
+        portfolio: loaded.portfolio, revision: loaded.updatedAt, confirmation: body.confirmation })
+      return respond(result)
+    }
     if (body.confirmation) return executeConfirmed({ env, authorization, user, confirmation: body.confirmation })
 
     const message = String(body.message || '').trim()
@@ -567,6 +578,15 @@ export async function onRequestPost({ request, env }) {
         }
         if (call.name !== 'portfolio_action') throw new Error(`Luna requested unsupported tool: ${call.name}`)
 
+        if (LUNA_BANK_WRITE_OPERATIONS.includes(args.operation)) {
+          let proposal
+          try {
+            proposal = await proposeBankReview({ request: (path, options) => supabaseFetch(env, authorization, path, options), userId: user.id, portfolio, revision, args })
+          } catch (error) { rejectCall(call, error); continue }
+          if (!proposal.unchanged) return respond({ ...proposal, changed, portfolio: changed ? portfolio : null, updatedAt: changed ? revision : null, uiActions, chatActions }, 'confirmation')
+          input.push({ type: 'function_call_output', call_id: call.call_id, output: JSON.stringify({ ok: true, message: proposal.message }) })
+          continue
+        }
         if (LUNA_BANK_READ_OPERATIONS.includes(args.operation)) {
           const bankResult = await readBankRecords(env, authorization, user, portfolio, args)
           input.push({
