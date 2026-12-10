@@ -1,6 +1,7 @@
 import { executePortfolioAction, LUNA_PHASE_ONE_OPERATIONS, resolveLunaProperty } from '../../src/lunaCapabilities.js'
 import { mapStoredBankTransaction } from '../../src/banking.js'
 import { executeLunaUiOperation, LUNA_UI_OPERATIONS, LUNA_WORKSPACE_IDS } from '../../src/lunaUiOperations.js'
+import { sanitizeLunaUiContext, applyLunaUiContextActions } from '../../src/lunaUiActions.js'
 import { answerDeterministicPortfolioQuestion } from '../../src/lunaDeterministicAnswers.js'
 import { chatActionsForPortfolioResult, mergeLunaChatActions } from '../../src/lunaChatActions.js'
 import { LUNA_ACTION_LIMIT, parseLunaCheckpoint, normalizeLunaContinuation } from '../../src/lunaContinuation.js'
@@ -293,6 +294,8 @@ const uiActionTool = {
   description: [
     'Safely open an allow-listed BTL Portfolio workspace, select one unambiguous real property there, or run the existing acquisition simulator.',
     'Use workspace.open for a clear workspace request, property.open for a property-specific request, and acquisition.simulate for purchase-timing scenarios.',
+    'Use void.set with target BTL or data.properties array of names/IDs plus data.enabled boolean to change temporary simulated voids, or void.clear to clear all. Never use a rent update for a simulation. Use view.get for actual local temporary voids and presentation preferences; use view.set for explicitly requested theme, accent, advancedPropertyView, propertySearch or notificationsOpen. These actions never write portfolio data.',
+    'For a calculation based on the current UI simulation, use view.get then pass its voidPropertyIds to the existing calculation as data.voidProperties. Do not silently apply UI toggles to ordinary saved-state questions.',
     'Do not use this tool for casual questions, ambiguous destinations, portfolio writes, arbitrary URLs, DOM access, selectors, or code execution.',
     `Supported operations: ${LUNA_UI_OPERATIONS.join(', ')}.`,
     `Supported workspace IDs: ${LUNA_WORKSPACE_IDS.join(', ')}.`,
@@ -314,12 +317,19 @@ const uiActionTool = {
           preserveBuffer: { type: 'boolean' },
           includeExtraction: { type: 'boolean' },
           includeRentGrowth: { type: 'boolean' },
-          jurisdiction: { type: 'string', enum: ['scotland', 'england-ni'] },
+          jurisdiction: { type: 'string', enum: ['scotland', 'england-ni', 'wales'] },
           ltv: { type: 'number' },
           adsRate: { type: 'number' },
           legalFees: { type: 'number' },
           mortgageFee: { type: 'number' },
           mortgageFeeAddedToLoan: { type: 'boolean' },
+          enabled: { type: 'boolean' },
+          properties: { type: 'array', items: { type: 'string' } },
+          theme: { type: 'string', enum: ['dark', 'light'] },
+          accent: { type: 'string', enum: ['forest', 'teal', 'ocean', 'indigo', 'amber', 'monochrome'] },
+          advancedPropertyView: { type: 'boolean' },
+          propertySearch: { type: 'string' },
+          notificationsOpen: { type: 'boolean' },
         },
         additionalProperties: false,
       },
@@ -333,7 +343,7 @@ const uiActionTool = {
 const instructions = [
   'You are Luna inside BTL Portfolio, a private property-portfolio application.',
   'Use portfolio_action whenever the answer depends on the user’s portfolio or whenever the user asks to change it.',
-  'Use client_ui_action only when the user clearly wants to see an existing app view/object. Answer calculations in chat using deterministic read operations.',
+  'Use client_ui_action for explicit navigation, local view preferences or temporary simulated voids, and to read local view context when a question depends on it. Answer calculations in chat using deterministic read operations.'
   'For property performance, use property.open with workspace performance. Resolve references through the tool; never invent an entity ID.',
   'For questions about when the user can afford the next BTL, use next_btl.calculate, returning the actual purchase window, company scope, assumptions and whether reached. Never open the simulator instead of answering unless explicitly requested.',
   'Obvious destination mapping: properties=properties, tenants=tenants, expenses/cost documents=expenses, cash-flow costs=costs, performance=performance, forecasts=projections, mortgages=loans, remortgage=remortgage, compliance=compliance, Companies House=companies_house, banking=banking, plan/billing=plan, settings=settings.',
@@ -477,6 +487,7 @@ export async function onRequestPost({ request, env }) {
     let revision = loaded.updatedAt
     let changed = false
     const uiActions = []
+    let uiContext = sanitizeLunaUiContext(body.uiContext, portfolio.properties || [])
     let chatActions = []
     const input = buildConversationInput(body.history, message)
     const deterministicAnswer = answerDeterministicPortfolioQuestion(portfolio, message)
@@ -534,13 +545,14 @@ export async function onRequestPost({ request, env }) {
 
         if (call.name === 'client_ui_action') {
           let result
-          try { result = executeLunaUiOperation(portfolio, args) }
+          try { result = executeLunaUiOperation(portfolio, args, uiContext) }
           catch (error) { rejectCall(call, error); continue }
           uiActions.push(...result.actions)
+          uiContext = applyLunaUiContextActions(uiContext, result.actions)
           input.push({
             type: 'function_call_output',
             call_id: call.call_id,
-            output: JSON.stringify({ ok: true, message: result.message, property: result.property || null }),
+            output: JSON.stringify({ ok: true, message: result.message, property: result.property || null, ...(Object.hasOwn(result, 'context') ? { context: result.context } : {}) }),
           })
           continue
         }

@@ -2354,6 +2354,19 @@ function PortfolioApp({ user, accessToken, onReady }) {
     properties: state.properties,
     accountType: state.settings.accountType,
   }, {
+    setSimulatedVoid: (propertyIds, enabled) => setSimulatedVoidPropertyIds((current) => {
+      const next = new Set(current)
+      for (const id of propertyIds) enabled ? next.add(id) : next.delete(id)
+      return next
+    }),
+    clearSimulatedVoids: () => setSimulatedVoidPropertyIds(new Set()),
+    setViewPreferences: (fields) => {
+      if (Object.hasOwn(fields, 'theme')) setTheme(fields.theme)
+      if (Object.hasOwn(fields, 'accent')) setAccentHue(fields.accent)
+      if (Object.hasOwn(fields, 'advancedPropertyView')) setAdvancedPropertyView(fields.advancedPropertyView)
+      if (Object.hasOwn(fields, 'propertySearch')) setSearch(fields.propertySearch)
+      if (Object.hasOwn(fields, 'notificationsOpen')) setNotificationsOpen(fields.notificationsOpen)
+    },
     navigateWorkspace: (workspace) => {
       setLunaPropertySelection(null)
       setLunaAcquisitionRequest(null)
@@ -2994,7 +3007,8 @@ function PortfolioApp({ user, accessToken, onReady }) {
         key={user.id}
         accessToken={accessToken}
         userId={user.id}
-        uiActionContext={{ properties: state.properties, accountType: state.settings.accountType }}
+        uiActionContext={{ properties: state.properties, accountType: state.settings.accountType,
+          voidPropertyIds: [...simulatedVoidPropertyIds], advancedPropertyView, theme, accent: accentHue, propertySearch: search, notificationsOpen }}
         onPortfolioChange={(portfolio, updatedAt) => {
           // Never replace pending local edits with a Luna response. The next
           // version-checked save will rebase against that server revision.
