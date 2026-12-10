@@ -666,9 +666,9 @@ export async function onRequestPost({ request, env }) {
       throw error
     }
   } catch (error) {
-    return respond(
+    return json(
       { error: error.message || 'Luna is temporarily unavailable.', code: error.code, diagnosis: error.diagnosis },
-      'error', error.status >= 400 && error.status < 600 ? error.status : 500,
+      error.status >= 400 && error.status < 600 ? error.status : 500,
     )
   }
 }
