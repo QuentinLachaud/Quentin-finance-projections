@@ -81,6 +81,17 @@ export const createCustomContractorTag = (label, iconKey = 'wrench') => ({
   system: false,
 })
 
+export const contractorStatus = (contractor) => ['starred', 'blacklisted'].includes(contractor?.status) ? contractor.status : 'standard'
+
+// A preferred contractor must be unstarred before blacklisting; a blacklisted
+// contractor must be restored before starring. One persisted value prevents conflicts.
+export const toggleContractorStatus = (contractor, target) => {
+  const current = contractorStatus(contractor)
+  if (!['starred', 'blacklisted'].includes(target)) return current
+  if (current === target) return 'standard'
+  return current === 'standard' ? target : current
+}
+
 export const createBlankContractor = () => ({
   id: makeId(),
   name: '',
@@ -95,6 +106,7 @@ export const createBlankContractor = () => ({
   lastJobMonth: 0,
   lastJobYear: 0,
   notes: '',
+  status: 'standard',
 })
 
 export const normalizeContractor = (contractor, properties = [], tags = DEFAULT_CONTRACTOR_TAGS) => {
@@ -122,6 +134,7 @@ export const normalizeContractor = (contractor, properties = [], tags = DEFAULT_
     lastJobMonth: month,
     lastJobYear: year,
     notes: String(source.notes || ''),
+    status: contractorStatus(source),
   }
 }
 
@@ -159,4 +172,13 @@ export const filterContractors = (contractors, { propertyId = 'all', trade = 'al
     return propertyMatch && tradeMatch
   })
   return sortContractors(filtered, sort)
+}
+
+// Filter first, then pin favourites while retaining the selected order within each group.
+export const groupContractors = (contractors, options) => {
+  const visible = filterContractors(contractors, options)
+  return {
+    active: [...visible.filter((item) => contractorStatus(item) === 'starred'), ...visible.filter((item) => contractorStatus(item) === 'standard')],
+    blacklisted: visible.filter((item) => contractorStatus(item) === 'blacklisted'),
+  }
 }
