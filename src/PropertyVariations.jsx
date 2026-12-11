@@ -58,7 +58,6 @@ export function VariationMenu({ property, selected, onSelect, onAdd, onEdit, onR
     document.addEventListener('keydown', escape, true)
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
-    panel.current.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
     return () => {
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside, true)
@@ -67,6 +66,10 @@ export function VariationMenu({ property, selected, onSelect, onAdd, onEdit, onR
       window.removeEventListener('scroll', place, true)
     }
   }, [expanded])
+  const positioned = Boolean(position)
+  useLayoutEffect(() => {
+    if (expanded && positioned) panel.current?.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
+  }, [expanded, positioned])
   const select = value => { onSelect(value); dismiss(true) }
   const action = fn => { dismiss(true); fn() }
   return <>
