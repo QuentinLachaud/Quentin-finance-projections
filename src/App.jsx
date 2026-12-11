@@ -2405,7 +2405,13 @@ function PortfolioApp({ user, accessToken, onReady }) {
     setMobileNavOpen(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
-  const handleLunaUiActions = (actions) => dispatchClientUiActions(actions, {
+  const handleLunaUiActions = (actions) => {
+    // Reject the entire navigation batch before it can discard an unsaved edit.
+    const changesView = actions.some(action => ['navigate', 'open_entity'].includes(action.type) || (action.type === 'set_view_preferences' && Object.hasOwn(action.fields || {}, 'propertyWorkspaceView')))
+    if (changesView && !discardSingleChanges()) return { accepted: [], rejected: [{ error: 'Navigation cancelled: unsaved property changes retained.' }] }
+    if (changesView) setSinglePropertyDirty(false)
+    if (!experienceEnabled && actions.some(action => action.type === 'set_view_preferences' && (action.fields?.propertyWorkspaceView === 'hub' || action.fields?.scenarioPreviewOpen === true))) return { accepted: [], rejected: [{ error: 'Switch to the new layout to use the property hub or scenario preview.' }] }
+    return dispatchClientUiActions(actions, {
     properties: state.properties,
     accountType: state.settings.accountType,
   }, {
@@ -2421,6 +2427,15 @@ function PortfolioApp({ user, accessToken, onReady }) {
       if (Object.hasOwn(fields, 'advancedPropertyView')) setAdvancedPropertyView(fields.advancedPropertyView)
       if (Object.hasOwn(fields, 'propertySearch')) setSearch(fields.propertySearch)
       if (Object.hasOwn(fields, 'notificationsOpen')) setNotificationsOpen(fields.notificationsOpen)
+      if (Object.hasOwn(fields, 'propertyWorkspaceView')) {
+        setSection('Properties')
+        setPropertyWorkspaceView(fields.propertyWorkspaceView)
+        if (fields.propertyWorkspaceView === 'timeline') setSearch('')
+      }
+      if (Object.hasOwn(fields, 'scenarioPreviewOpen')) {
+        setScenarioPreviewOpen(fields.scenarioPreviewOpen)
+        if (fields.scenarioPreviewOpen) setSection('Overview')
+      }
     },
     navigateWorkspace: (workspace) => {
       setLunaPropertySelection(null)
@@ -2441,14 +2456,16 @@ function PortfolioApp({ user, accessToken, onReady }) {
       if (workspace === 'properties') {
         setSearch(property.name || property.address || property.postcode || '')
         setMobilePropertyId(property.id)
-        setPropertyWorkspaceView('compare')
+        setPropertyWorkspaceView(experienceEnabled ? 'hub' : 'compare')
       }
+      if (workspace === 'performance' && isCompanyAccount) selectCompany(property.companyId)
     },
     runSimulation: (simulator, fields) => {
       if (simulator !== 'acquisition' || !fields) return
       setLunaAcquisitionRequest({ id: crypto.randomUUID(), fields })
     },
   })
+  }
 
   const lunaSelectionFor = (workspace) => lunaPropertySelection?.workspace === workspace
     ? lunaPropertySelection
@@ -3070,7 +3087,9 @@ function PortfolioApp({ user, accessToken, onReady }) {
         userId={user.id}
         contextLabel={experienceEnabled ? (section === 'Properties' && propertyWorkspaceView === 'hub' && mobileProperty ? mobileProperty.name + ' · ' + (state.companies.find(c => c.id === mobileProperty.companyId)?.name || 'Private landlord') : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? section + ' · ' + activeCompany.name : section + (section === 'Overview' ? ' · combined enabled portfolio' : '')) : ''}
         uiActionContext={{ properties: state.properties, accountType: state.settings.accountType,
-          voidPropertyIds: [...simulatedVoidPropertyIds], advancedPropertyView, theme, accent: accentHue, propertySearch: search, notificationsOpen }}
+          voidPropertyIds: [...simulatedVoidPropertyIds], advancedPropertyView, theme, accent: accentHue, propertySearch: search, notificationsOpen,
+          currentWorkspace: settingsOpen ? 'settings' : Object.keys(LUNA_WORKSPACES).find(key => LUNA_WORKSPACES[key] === section),
+          selectedPropertyId: lunaSelectionFor(Object.keys(LUNA_WORKSPACES).find(key => LUNA_WORKSPACES[key] === section))?.propertyId || (section === 'Properties' && propertyWorkspaceView !== 'compare' && mobileProperty ? String(mobileProperty.id) : undefined), propertyWorkspaceView, scenarioPreviewOpen }}
         onPortfolioChange={(portfolio, updatedAt) => {
           // Never replace pending local edits with a Luna response. The next
           // version-checked save will rebase against that server revision.
