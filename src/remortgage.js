@@ -146,3 +146,14 @@ export const compareRemortgageScenarios = (leftScenario, rightScenario) => {
     netCashReleased: right.effectiveLoan - left.effectiveLoan - right.fee,
   }
 }
+
+// Keep the property-level operating model (including management and void
+// reserves) intact; substitute only the hypothetical mortgage payment.
+export const remortgageOperatingCashflow = (property, scenarioResult) => {
+  if (!property) return -number(scenarioResult.monthlyPayment)
+  const currentMortgage = number(property.monthlyPayment)
+  const known = property.operatingCashflow != null && property.operatingCashflow !== '' && Number.isFinite(Number(property.operatingCashflow))
+  const beforeMortgage = known ? number(property.operatingCashflow) + currentMortgage
+    : number(property.rent) - number(property.fixedCosts) + currentMortgage - number(property.variableCosts)
+  return beforeMortgage - number(scenarioResult.monthlyPayment ?? scenarioResult.monthlyInterest)
+}
