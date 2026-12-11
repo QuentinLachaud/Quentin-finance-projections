@@ -2985,6 +2985,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             selectionRequest={lunaSelectionFor('performance')}
             showReconciliation={experienceEnabled}
             bankScopeKnown={!isCompanyAccount || state.companies.length === 1}
+            onOpenBanking={() => navigateExperience('Banking')}
           />}
 
           {section === 'Costs & Cash Flows' && <CostsWorkspace properties={focusedProperties} calculated={focusedCalculated} settings={effectiveSettings} portfolio={focusedPortfolio} onPropertyChange={updatePropertyField} onPropertyCommit={commitPropertyTimelineField} onLineItemChange={updateLineItem} onLineItemAdd={addLineItem} onLineItemRemove={removeLineItem} entryPeriodPreferences={state.costsCashflowPreferences} onEntryPeriodPreferencesChange={updateCostsCashflowPreferences} />}
@@ -3080,7 +3081,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
       />
 
       <nav className="mobile-bottom-nav" aria-label="Mobile workspace navigation">
-        {visibleWorkspaceNavigation.slice(0, 4).map(([label, shortLabel, Icon]) => <button key={label} className={section === label ? 'active' : ''} onClick={() => navigateMobile(label)}><Icon size={20} /><span>{prankWorkspaceLabel(shortLabel, prankMode)}</span></button>)}
+        {experienceEnabled ? [['Overview','Overview',Gauge],['Properties','Portfolio',Home],['Banking','Finances',WalletCards],['Performance','Planning',TrendingUp]].map(([label,shortLabel,Icon]) => <button type="button" key={label} className={section === label ? 'active' : ''} onClick={() => navigateExperience(label)}><Icon size={20}/><span>{shortLabel}</span></button>) : visibleWorkspaceNavigation.slice(0, 4).map(([label, shortLabel, Icon]) => <button key={label} className={section === label ? 'active' : ''} onClick={() => navigateMobile(label)}><Icon size={20} /><span>{prankWorkspaceLabel(shortLabel, prankMode)}</span></button>)}
         <button className={visibleWorkspaceNavigation.slice(4).some(([label]) => label === section) ? 'active' : ''} onClick={() => setMobileNavOpen(true)}><Menu size={20} /><span>More</span></button>
       </nav>
 
