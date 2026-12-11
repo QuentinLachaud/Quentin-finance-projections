@@ -43,7 +43,7 @@ describe('single BTL inline editor', () => {
     expect(app).toContain('open={inline || undefined}')
     expect(app).toContain('expandAll={inline}')
     expect(app).toContain('onSave={saveProperty}')
-    expect(app).toContain('const synced = syncPropertyTenant(normalizePropertyRecord(draft), current.tenants)')
+    expect(app).toContain('const synced = syncPropertyTenant(normalizePropertyRecord({ ...draft, modelVariations: previousProperty?.modelVariations || [] }), current.tenants)')
     expect(app).toContain('const next = savePropertyLoans(current, synced.property, intendedLoans, removedLoanIds)')
     expect(app).toContain('...propertyChangeEvents(previousProperty, effectiveProperty)')
     expect(app).toContain('className="panel property-single-editor"')
