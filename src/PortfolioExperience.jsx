@@ -1,3 +1,4 @@
+import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
 import React, { useState } from 'react'
 import { ChevronDown, ChevronRight, ArrowUpRight, CalendarClock, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { currency, percent, shortDate } from './calculations.js'
@@ -81,9 +82,9 @@ export function ScenarioPreview({ properties, companies, settings, currentVoids,
     <header><div><h2>What if? <SlidersHorizontal size={17}/></h2><p>Temporary preview only. Nothing is saved or changed in the real portfolio.</p></div><button type="button" className="text-button" onClick={onClose}>Close</button></header>
     <label>Cash flow scenario<select value={scenario} onChange={e => setScenario(Number(e.target.value))}><option value={0}>Conservative</option><option value={1}>Full occupancy</option><option value={2}>Maximal cash</option></select></label>
     <Facts rows={[['Current model / mo',currency(before)],['Simulated / mo',currency(after)],['Difference / mo',currency(after-before)],['Simulated cash buffer',simulated.bufferMonths.toFixed(1) + ' months']]}/>
-    <label>Mortgage rate change: {ratePoints > 0 ? '+' : ''}{ratePoints.toFixed(2)} pp<input type="range" min="-2" max="3" step=".25" value={ratePoints} onChange={e => setRatePoints(Number(e.target.value))}/></label>
-    <label>Contracted rent change: {rentPercent > 0 ? '+' : ''}{rentPercent}%<input type="range" min="-20" max="20" step="1" value={rentPercent} onChange={e => setRentPercent(Number(e.target.value))}/></label>
-    <fieldset><legend>Simulate vacant properties</legend>{properties.filter(p => includedIds.includes(p.id)).map(p => <label className="ux-void-checkbox" key={p.id}><input type="checkbox" checked={voidIds.includes(String(p.id))} onChange={e => setVoidIds(v => e.target.checked ? [...v,String(p.id)] : v.filter(id => id !== String(p.id)))}/>{p.name}</label>)}</fieldset>
+    <label>Mortgage rate change: {ratePoints > 0 ? '+' : ''}{ratePoints.toFixed(2)} pp<BrainDrainNumericInput type="range" min="-2" max="3" step=".25" value={ratePoints} onChange={e => setRatePoints(Number(e.target.value))}/></label>
+    <label>Contracted rent change: {rentPercent > 0 ? '+' : ''}{rentPercent}%<BrainDrainNumericInput type="range" min="-20" max="20" step="1" value={rentPercent} onChange={e => setRentPercent(Number(e.target.value))}/></label>
+    <fieldset><legend>Simulate vacant properties</legend>{properties.filter(p => includedIds.includes(p.id)).map(p => <label className="ux-void-checkbox" key={p.id}><BrainDrainNumericInput type="checkbox" checked={voidIds.includes(String(p.id))} onChange={e => setVoidIds(v => e.target.checked ? [...v,String(p.id)] : v.filter(id => id !== String(p.id)))}/>{p.name}</label>)}</fieldset>
     <button type="button" className="secondary-button" onClick={() => {setRentPercent(0);setRatePoints(0);setVoidIds([...currentVoids]);setScenario(0)}}>Reset preview</button>
   </section>
 }
