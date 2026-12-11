@@ -33,7 +33,7 @@ const initialMessages = (userId) => {
     : [assistantMessage(LUNA_GREETING, false)]
 }
 
-export default function LunaAssistant({ accessToken, userId, onPortfolioChange, onUiActions, uiActionContext = {} }) {
+export default function LunaAssistant({ accessToken, userId, onPortfolioChange, onUiActions, uiActionContext = {}, contextLabel = '' }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState(() => initialMessages(userId))
@@ -289,6 +289,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
         <button type="button" className="luna-close" onClick={closePanel} aria-label="Close Luna"><X size={18} /></button>
       </div>
     </header>
+    {contextLabel && <div className="ux-luna-context"><span>Viewing <b>{contextLabel}</b></span><button type="button" className="text-button" disabled={working || Boolean(pending) || recording || transcribing || Boolean(input.trim())} onClick={() => setInput('Explain the key figures and any actions I should consider for this view: ' + contextLabel + '. Ask me if the scope is ambiguous.')}>Explain this view</button></div>}
     <div className="luna-messages" aria-live="polite">
       {messages.slice(-10).map((message) => {
         const chatActions = message.role === 'assistant' ? safeLunaChatActions(message.chatActions, uiActionContext) : []
