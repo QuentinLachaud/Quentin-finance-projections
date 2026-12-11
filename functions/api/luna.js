@@ -258,6 +258,7 @@ const portfolioTool = {
     'For actual purchase timing use next_btl.calculate (target company name or null for active company). Optional data: purchasePrice, appreciationPercent, scenarioIndex, preserveBuffer, includeExtraction, includeRentGrowth, jurisdiction, ltv, adsRate, legalFees, mortgageFee, mortgageFeeAddedToLoan, releaseMode, voidProperties. Use acquisition.calculate for purchase cash/tax (target saved scenario or null, data purchasePrice and acquisition assumptions). Use remortgage.simulate for an unsaved comparison (target property or null, data.left/right as remortgage scenario fields). All are read-only and return calculated values, not a UI handoff.',
     'For contractor.create or contractor.update, set data.status to standard, starred, or blacklisted. Restore/unstar means standard. Never represent multiple statuses at once.',
     'For expenses and receipt metadata search use expense.filtered with property, category, date, query and offset filters; for generated property history use timeline.view. For targeted cross-domain records use portfolio.context with data.collections (up to four), optional limit and offset: properties, loans, tenants, expenses, contractors, contractorTags, propertyTimelineEvents, performanceEvents, acquisitionScenarios, remortgageComparisons, companyCosts, extractions, notificationPreferences. It excludes credentials and external banking tables.',
+    'Company writes: company.create with data.name/companyNumber, company.update with target company and data.name/companyNumber/enabled, company.set_active with enabled boolean, company.select to select active company, company.delete only empty companies. property.create accepts data.company for ownership; property.set_company requires explicit destination company in data.company and separate confirmation. Company financial settings use settings.update with target company or data.company and financial keys only. For company_cost/extraction operations specify data.company, and the target is the line item name/ID. For multiple companies identify the intended company before writing; do not change global settings to represent company-specific values. settings.get, company_cost.list and extraction.list accept company scope. Never infer an ownership transfer from a mere financial question.',
     'For multiple linked writes in one transaction use portfolio.batch with data.actions array, each containing operation, target and data. Never run a partially successful batch.',
     'For bank balances and transactions use bank.accounts, bank.summary, or bank.transactions. Bank data is stored separately from portfolio JSON; use data.account or accountId and data.property or propertyId plus optional from, to, category, limit, offset. Results contain cached time-stamped balances and transaction provenance. These operations are read-only.',
 
@@ -443,6 +444,13 @@ const executeConfirmed = async ({ env, authorization, user, confirmation }) => {
     return json({ error: 'This Luna confirmation is invalid.' }, 400)
   }
   const loaded = await loadPortfolio(env, authorization, user.id)
+  // Confirmation is a decision about the exact revision the user reviewed.
+  // Do not resolve names against a changed portfolio after a stale prompt.
+  if (!Object.hasOwn(confirmation, 'expectedUpdatedAt') || confirmation.expectedUpdatedAt !== loaded.updatedAt) {
+    return json({ error: 'The portfolio changed or this confirmation has expired. Review the current data and request the action again.' }, 409)
+  }
+  const pending = executePortfolioAction(loaded.portfolio, confirmation.arguments)
+  if (!pending.confirmationRequired) return json({ error: 'This action does not require confirmation.' }, 400)
   const result = executePortfolioAction(loaded.portfolio, confirmation.arguments, { confirmed: true })
   if (!result.mutated) return json({ error: 'The confirmed action did not change the portfolio.' }, 400)
   const saved = await savePortfolio(env, authorization, user.id, result.state, loaded.updatedAt)
@@ -493,6 +501,9 @@ export async function onRequestPost({ request, env }) {
     if (!message || message.length > 3000) return json({ error: 'Enter a short request for Luna.' }, 400)
 
     const loaded = await loadPortfolio(env, authorization, user.id)
+    if (Object.hasOwn(body, 'continuationRevision') && body.continuationRevision !== loaded.updatedAt) {
+      return json({ error: 'The portfolio changed after this continuation was proposed. Review the latest data and request a new remaining plan.' }, 409)
+    }
     let portfolio = loaded.portfolio
     let revision = loaded.updatedAt
     let changed = false
@@ -596,7 +607,7 @@ export async function onRequestPost({ request, env }) {
             portfolio: changed ? portfolio : null,
             uiActions,
             chatActions,
-            confirmation: { name: call.name, arguments: args },
+            confirmation: { name: call.name, arguments: args, expectedUpdatedAt: revision },
             updatedAt: changed ? revision : null,
           }, 'confirmation')
         }
@@ -658,7 +669,7 @@ export async function onRequestPost({ request, env }) {
       message: 'I have paused before taking further actions.\n\n' + savedProgress + '\n\n' + checkpoint.summary
         + '\n\n**Proposed remaining steps**\n' + checkpoint.steps.map((item, index) => (index + 1) + '. ' + item).join('\n')
         + '\n\nApprove to continue with these steps, or decline to stop. Already saved changes will remain saved.',
-      continuation,
+      continuation: { ...continuation, expectedUpdatedAt: revision },
     }, 'paused')
     } catch (error) {
       // Never invite a replay of already committed writes after a later error.

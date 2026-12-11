@@ -212,7 +212,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     ))
     // Confirmation and continuation are intentionally different. A continuation
     // can only submit an ordinary user request; it cannot set confirmed=true.
-    setPending(result.confirmation || (plan ? { kind: 'continuation', plan, replyId: reply.id } : null))
+    setPending(result.confirmation || (plan ? { kind: 'continuation', plan, replyId: reply.id, expectedUpdatedAt: result.continuation.expectedUpdatedAt } : null))
   }
 
   const declineContinuation = () => {
@@ -237,7 +237,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     setWorking(true)
     setMessages((current) => appendMessage(current, turn))
     try {
-      const result = await call({ message, history })
+      const result = await call({ message, history, continuationRevision: pending.expectedUpdatedAt })
       receiveResult(result, turn.id)
     } catch (error) {
       setMessages((current) => appendMessage(current, assistantMessage(error.message + ' Review the current saved portfolio before requesting further changes.', false)))
