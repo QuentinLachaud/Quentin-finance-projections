@@ -54,7 +54,9 @@ describe('Costs & Cash Flows monthly / annual entry integration', () => {
     expect(workspace).toContain('value={currency(portfolio.companyCosts)}')
     expect(workspace).toContain('value={currency(portfolio.extractionTotal)}')
     expect(workspace).not.toContain('focusedPortfolio')
-    expect(app).toContain('settings={effectiveSettings} portfolio={focusedPortfolio}')
+    expect(app).toContain('settings={effectiveSettings} portfolio={modelFocusedPortfolio}')
+    expect(app).toContain('calculatePortfolio(modelFocusedProperties, effectiveSettings)')
+    expect(workspace).toContain('disabled={Boolean(property.modelVariationName)}')
   })
 
   it('has responsive styling for the wider cadence-aware controls', () => {
