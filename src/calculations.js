@@ -329,7 +329,7 @@ export const propertiesWithProjectedRentGrowth = (properties = [], annualGrowthR
     rent: projectedRentAtMonth(property?.rent, annualGrowthRate, month),
   }))
 
-export const propertiesWithProjectedLoanEvents = (properties = [], loanEvents = [], month = 0, rateShock = 0) => {
+export const propertiesWithProjectedLoanEvents = (properties = [], loanEvents = [], month = 0, rateShock = 0, { openingPeriod = false } = {}) => {
   const currentMonth = Math.max(0, Math.trunc(finiteNumber(month)))
   const deltas = new Map()
   for (const event of Array.isArray(loanEvents) ? loanEvents : []) {
@@ -341,10 +341,12 @@ export const propertiesWithProjectedLoanEvents = (properties = [], loanEvents = 
     deltas.set(propertyId, (deltas.get(propertyId) || 0) + loanDelta)
   }
   return (Array.isArray(properties) ? properties : []).map((property) => {
-    if (Array.isArray(property.financeLoans)) return projectPropertyLoans(property, currentMonth, rateShock, loanEvents)
+    if (Array.isArray(property.financeLoans)) return projectPropertyLoans(property, currentMonth, rateShock, loanEvents, { openingPeriod })
     const delta = deltas.get(String(property?.id ?? '')) || 0
     if (property?.mortgageInterestOnly !== false && !delta) return property
-    return { ...property, loanAmount: projectedPropertyLoanBalance(property, currentMonth, rateShock) + delta }
+    const elapsed = openingPeriod ? Math.max(0, currentMonth - 1) : currentMonth
+    return { ...property, loanAmount: projectedPropertyLoanBalance(property, elapsed, rateShock) + delta,
+      ...(property.mortgageInterestOnly === false ? { mortgageTermMonths: Math.max(1, Math.round(finiteNumber(property.mortgageTermMonths, 300)) - elapsed) } : {}) }
   })
 }
 
@@ -376,10 +378,11 @@ export function projectPortfolio(properties, settings, months = settings.project
     const projectedSettings = {
       ...settings,
       companyCosts: activeCompanyCostsForMonth(settings.companyCosts, month),
+      extractions: activeCompanyCostsForMonth(settings.extractions, month),
       privateTaxStates,
     }
     const projectedProperties = propertiesWithProjectedRentGrowth(
-      propertiesWithProjectedLoanEvents(properties, loanEvents, month, settings.rateShock),
+      propertiesWithProjectedLoanEvents(properties, loanEvents, month, settings.rateShock, { openingPeriod: true }),
       settings.rentGrowthRate,
       month,
     )
@@ -387,9 +390,9 @@ export function projectPortfolio(properties, settings, months = settings.project
 
     if (month > 0) {
       const appreciation = basePortfolio.totalValue * monthlyAppreciationRate * ((1 + monthlyAppreciationRate) ** (month - 1))
-      // Debt amortised during the preceding month increases equity without
+      // Debt amortised during this cash-flow month increases equity without
       // generating cash; include it in total economic gain, not the cash pot.
-      const principalRepaid = previousPortfolio.selected.reduce((total, property) => total + property.principalPayment, 0)
+      const principalRepaid = monthlyPortfolio.selected.reduce((total, property) => total + property.principalPayment, 0)
       monthlyPortfolio.scenarios.forEach((scenario, index) => {
         accumulators[index].cashPot += scenario.bankCashflow
         accumulators[index].cashflow += scenario.cashflow
