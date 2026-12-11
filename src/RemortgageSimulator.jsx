@@ -255,7 +255,7 @@ function DifferenceCard({ comparison, property }) {
       <div><dt>Product fee</dt><dd>{signedMoney(animatedFeeChange)}</dd></div>
       <div><dt>Upfront cash</dt><dd>{signedMoney(animatedUpfrontFeeChange)}</dd></div>
       <div className="equity-release-row">
-        <dt>Equity release</dt>
+        <dt>Net cash released</dt>
         <dd className={equityReleasePositive ? 'good' : 'bad'}>{signedMoney(animatedEquityRelease)}</dd>
       </div>
     </dl>
@@ -436,8 +436,8 @@ function MobileRemortgageEditor({ comparison, property, onClose, onSave }) {
   const right = calculateRemortgageScenario(editorScenario(draft.right))
   const leftCashFlow = optionCashFlow(property, left)
   const rightCashFlow = optionCashFlow(property, right)
-  const animatedLeftMortgageCost = useAnimatedNumber(left.monthlyInterest)
-  const animatedRightMortgageCost = useAnimatedNumber(right.monthlyInterest)
+  const animatedLeftMortgageCost = useAnimatedNumber(left.monthlyPayment)
+  const animatedRightMortgageCost = useAnimatedNumber(right.monthlyPayment)
   const animatedLeftCashFlow = useAnimatedNumber(leftCashFlow)
   const animatedRightCashFlow = useAnimatedNumber(rightCashFlow)
   const feeLabel = right.feeValue === 0
@@ -656,8 +656,8 @@ function CollapsedSummary({ comparison, property, expanded, onToggle }) {
   const leftCashFlow = optionCashFlow(property, diff.left)
   const rightCashFlow = optionCashFlow(property, diff.right)
   const cashFlowChange = rightCashFlow - leftCashFlow
-  const animatedLeftMortgageCost = useAnimatedNumber(diff.left.monthlyInterest)
-  const animatedRightMortgageCost = useAnimatedNumber(diff.right.monthlyInterest)
+  const animatedLeftMortgageCost = useAnimatedNumber(diff.left.monthlyPayment)
+  const animatedRightMortgageCost = useAnimatedNumber(diff.right.monthlyPayment)
   const animatedLeftCashFlow = useAnimatedNumber(leftCashFlow)
   const animatedRightCashFlow = useAnimatedNumber(rightCashFlow)
   const animatedCashFlowChange = useAnimatedNumber(cashFlowChange)
