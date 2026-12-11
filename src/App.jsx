@@ -2061,7 +2061,9 @@ function PortfolioApp({ user, accessToken, onReady }) {
     setState((current) => {
       const previousProperty = current.properties.find((property) => property.id === draft.id) || null
       if (!current.companies.some((company) => company.id === draft.companyId)) return current
-      const synced = syncPropertyTenant(normalizePropertyRecord(draft), current.tenants)
+      // A property drawer may have been opened before a variation was saved.
+      // Preserve the latest separately managed nested variants rather than its stale snapshot.
+      const synced = syncPropertyTenant(normalizePropertyRecord({ ...draft, modelVariations: previousProperty?.modelVariations || [] }), current.tenants)
       const intendedLoans = stagedLoans ?? loansForProperty(current.loans || [], draft.id)
       const next = savePropertyLoans(current, synced.property, intendedLoans, removedLoanIds)
       const effectiveProperty = next.properties.find((property) => property.id === draft.id) || synced.property
