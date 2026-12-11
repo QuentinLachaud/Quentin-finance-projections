@@ -518,7 +518,8 @@ const projectedPropertyAtMonth = (property, month, settings) => {
   // determines equity. Keep the existing operating-cashflow convention.
   const [opening] = propertiesWithProjectedLoanEvents([property], [], month, settings?.rateShock || 0, { openingPeriod: true })
   const newPayment = calculateProperty(opening, settings).monthlyPayment
-  const paymentDelta = finite(property.monthlyPayment) - newPayment
+  const currentPayment = hasNumber(property.monthlyPayment) ? finite(property.monthlyPayment) : calculateProperty(property, settings).monthlyPayment
+  const paymentDelta = currentPayment - newPayment
   const netCash = finite(property?.operatingCashflow) + rentDeltaContribution + paymentDelta
   return { value, debt, equity: value - debt, rent, netCash }
 }
