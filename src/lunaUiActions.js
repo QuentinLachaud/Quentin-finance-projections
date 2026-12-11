@@ -96,13 +96,15 @@ export function validateAcquisitionSimulatorFields(rawFields) {
   return fields
 }
 
-const VIEW_KEYS = ['theme', 'accent', 'advancedPropertyView', 'propertySearch', 'notificationsOpen']
+const VIEW_KEYS = ['theme', 'accent', 'advancedPropertyView', 'propertySearch', 'notificationsOpen', 'propertyWorkspaceView', 'scenarioPreviewOpen']
 export function validateLunaViewFields(fields) {
   if (!isRecord(fields) || !Object.keys(fields).length || !exactKeys(fields, VIEW_KEYS)) throw new Error('Unsupported Luna view preferences.')
   for (const [key, value] of Object.entries(fields)) {
     if (key === 'theme' && !['dark', 'light'].includes(value)) throw new Error('Invalid theme.')
     if (key === 'accent' && !accentOptions.some((option) => option.id === value)) throw new Error('Invalid accent.')
     if (['advancedPropertyView', 'notificationsOpen'].includes(key) && typeof value !== 'boolean') throw new Error('Invalid view flag: ' + key)
+    if (key === 'propertyWorkspaceView' && !['compare', 'single', 'timeline', 'hub'].includes(value)) throw new Error('Invalid property workspace view.')
+    if (key === 'scenarioPreviewOpen' && typeof value !== 'boolean') throw new Error('Invalid scenario preview flag.')
     if (key === 'propertySearch' && (typeof value !== 'string' || value.length > 200)) throw new Error('Invalid property search.')
   }
   return { ...fields }
@@ -121,6 +123,8 @@ export function sanitizeLunaUiContext(raw, properties = null) {
     if (!Object.hasOwn(raw, key)) continue
     try { Object.assign(result, validateLunaViewFields({ [key]: raw[key] })) } catch { /* ignore malformed client preference */ }
   }
+  if (LUNA_WORKSPACE_IDS.includes(raw.currentWorkspace)) result.currentWorkspace = raw.currentWorkspace
+  if (typeof raw.selectedPropertyId === 'string' && raw.selectedPropertyId.length <= 200 && (!Array.isArray(properties) || properties.some(p => String(p.id) === raw.selectedPropertyId))) result.selectedPropertyId = raw.selectedPropertyId
   return Object.keys(result).length ? result : null
 }
 export function applyLunaUiContextActions(context, actions) {
@@ -134,6 +138,8 @@ export function applyLunaUiContextActions(context, actions) {
     }
     if (action.type === 'clear_simulated_voids') next.voidPropertyIds = []
     if (action.type === 'set_view_preferences') Object.assign(next, action.fields)
+    if (action.type === 'navigate') { next.currentWorkspace = action.workspace; delete next.selectedPropertyId }
+    if (action.type === 'open_entity') { next.currentWorkspace = action.workspace; next.selectedPropertyId = action.entityId }
   }
   return Object.keys(next).length ? next : null
 }
