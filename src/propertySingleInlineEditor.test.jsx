@@ -22,7 +22,9 @@ describe('single BTL inline editor', () => {
   it('keeps Compare, Timeline and Single property in one row on desktop and mobile', () => {
     const tabGroup = app.match(/<div className="property-view-mode property-workspace-mode"[\s\S]*?<\/div>/)?.[0]
     expect(tabGroup).toBeDefined()
-    expect(tabGroup.match(/<button type="button"/g)).toHaveLength(3)
+    expect(tabGroup.match(/<button type="button"/g)).toHaveLength(4)
+    expect(tabGroup).toContain('experienceEnabled && <button')
+    expect(tabGroup).toContain('>Manage</button>')
     expect(tabGroup.indexOf('>Compare</button>')).toBeLessThan(tabGroup.indexOf('>Timeline</button>'))
     expect(tabGroup.indexOf('>Timeline</button>')).toBeLessThan(tabGroup.indexOf('>Single property</button>'))
 
