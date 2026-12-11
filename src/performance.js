@@ -1,5 +1,5 @@
 import { cashHeldFromAccounts, deduplicateTransactions, performanceTreatmentForTransaction } from './banking.js'
-import { calculateProperty } from './calculations.js'
+import { calculateProperty, propertiesWithProjectedLoanEvents } from './calculations.js'
 import { effectiveLoanAmount, projectPropertyLoans } from './loans.js'
 
 const MS_DAY = 24 * 60 * 60 * 1000
@@ -514,9 +514,11 @@ const projectedPropertyAtMonth = (property, month, settings) => {
   const rent = currentRent * ((1 + rentGrowth) ** years)
   const managementShare = settings?.fullyManaged ? Math.max(0, finite(settings?.managementRate)) : 0
   const rentDeltaContribution = (rent - currentRent) * (1 - managementShare)
-  const projected = Array.isArray(property?.financeLoans) ? projectPropertyLoans(property, month, settings?.rateShock || 0) : null
-  const newPayment = projected ? calculateProperty({ ...projected, latestValuation: value, rent }, settings).monthlyPayment : null
-  const paymentDelta = newPayment == null ? 0 : finite(property.monthlyPayment) - newPayment
+  // Cash flow pays the mortgage on opening debt; the closing debt above
+  // determines equity. Keep the existing operating-cashflow convention.
+  const [opening] = propertiesWithProjectedLoanEvents([property], [], month, settings?.rateShock || 0, { openingPeriod: true })
+  const newPayment = calculateProperty(opening, settings).monthlyPayment
+  const paymentDelta = finite(property.monthlyPayment) - newPayment
   const netCash = finite(property?.operatingCashflow) + rentDeltaContribution + paymentDelta
   return { value, debt, equity: value - debt, rent, netCash }
 }
