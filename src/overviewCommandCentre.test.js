@@ -51,7 +51,8 @@ describe('reversible Overview command centre', () => {
     expect(propertyRow).toContain('<span>Rent / mo</span>')
     expect(propertyRow).toContain('<span>Net yield</span>')
     expect(propertyRow).toContain('<PropertyFinancingSummary property={property} variant="row" />')
-    expect(propertyRow).toContain('onClick={() => onEdit(property.id)}')
+    expect(propertyRow).toContain('onClick={() => onOpen(property.id)}')
+    expect(overview).toContain('onOpen={experienceEnabled ? openPropertyHub : setEditingId}')
     expect(overview).toContain('onToggle={toggleProperty}')
   })
 
