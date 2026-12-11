@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { calculatePortfolio, projectPortfolio } from './calculations.js'
 import { acquisitionCosts, maxAffordablePurchasePrice } from './acquisitionEngine.js'
 import { projectTimeToNextBtl } from './nextBtlProjection.js'
-import { compareRemortgageScenarios, createRemortgageComparison, calculateRemortgageScenario } from './remortgage.js'
+import { compareRemortgageScenarios, createRemortgageComparison, calculateRemortgageScenario, remortgageOperatingCashflow } from './remortgage.js'
 import { withPropertyLoans } from './loans.js'
 import { buildPerformanceModel } from './performance.js'
+import { buildRealisticEquityReleaseSchedule, realisticEquityReleaseCandidatesAtMonth } from './realisticEquityRelease.js'
 
 const now = new Date('2026-07-15T12:00:00')
 const settings = { accountType:'company', cashHeld:0, appreciationRate:0, rentGrowthRate:0, rateShock:0, companyCosts:[], extractions:[], fullyManaged:false }
@@ -101,5 +102,21 @@ describe('Performance planning reconciliation',()=>{
     const model=buildPerformanceModel({properties:[p],settings:{...settings,rentGrowthRate:.12},scope:'p',horizonYears:1,now})
     expect(model.projection.monthlyRent).toBeCloseTo(1344,6)
     expect(model.projection.annualNetCashflow).toBeCloseTo(1232*12,6)
+  })
+})
+
+describe('realistic release and remortgage reconciliation',()=>{
+  it('never reports readiness before a fixed-rate expiry later this month',()=>{
+    const p={...property,latestRemortgage:'2025-07-31',fixedRateMonths:12}
+    const schedule=buildRealisticEquityReleaseSchedule({properties:[p],selections:{p:{enabled:true,targetLtv:.7}},now})
+    expect(schedule[0].eligibleFromMonth).toBe(1)
+    expect(realisticEquityReleaseCandidatesAtMonth({properties:[p],schedule,month:0,now})).toEqual([])
+    const [candidate]=realisticEquityReleaseCandidatesAtMonth({properties:[p],schedule,month:1,now})
+    expect(candidate.executionDate.getTime()).toBeGreaterThanOrEqual(schedule[0].remortgageDate.getTime())
+  })
+  it('does not count management costs as available cash when comparing mortgages',()=>{
+    const p={rent:1000,fixedCosts:500,monthlyPayment:400,variableCosts:100,operatingCashflow:280}
+    expect(remortgageOperatingCashflow(p,{monthlyPayment:400})).toBe(280)
+    expect(remortgageOperatingCashflow(p,{monthlyPayment:300})).toBe(380)
   })
 })
