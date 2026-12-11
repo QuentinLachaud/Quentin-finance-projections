@@ -44,7 +44,7 @@ export const createRemortgageComparison = (property = null) => {
     id: makeId(),
     sourcePropertyId: property?.id || '',
     name: property?.name ? `${property.name} remortgage` : 'Manual remortgage',
-    left: { ...scenario, ...(Array.isArray(property?.financeLoans) ? { currentLoans: property.financeLoans, financeScope: property.financeLoans.length > 1 ? 'whole-property' : 'single-loan' } : {}) },
+    left: { ...scenario, ...(Array.isArray(property?.financeLoans) ? { currentLoans: property.financeLoans.map(loan => ({ ...loan, rate: Math.max(0, number(loan.rate) + (rate / 100 - number(property.baseRate))) })), financeScope: property.financeLoans.length > 1 ? 'whole-property' : 'single-loan' } : {}) },
     right: { ...scenario },
   }
 }
@@ -133,6 +133,10 @@ export const compareRemortgageScenarios = (leftScenario, rightScenario) => {
     feeChange: right.fee - left.fee,
     upfrontFeeChange: right.upfrontFee - left.upfrontFee,
     equityChange: right.equity - left.equity,
-    equityRelease: left.equity - right.equity,
+    // Valuation changes are not cash proceeds. Financed fees increase debt,
+    // but are paid to the lender, not released to the owner.
+    equityRelease: right.effectiveLoan - left.effectiveLoan - right.fee,
+    grossAdditionalBorrowing: right.effectiveLoan - left.effectiveLoan,
+    netCashReleased: right.effectiveLoan - left.effectiveLoan - right.fee,
   }
 }
