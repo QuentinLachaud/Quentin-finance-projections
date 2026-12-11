@@ -1075,6 +1075,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     const source = resolveProperty(state, target)
     const property = {
       ...source,
+      modelVariations: [],
       id: crypto.randomUUID(),
       name: clean(data.name) || `BTL${state.properties.length + 1}`,
       address: Object.prototype.hasOwnProperty.call(data, 'address') ? clean(data.address) : `${source.address || ''} (copy)`.trim(),
