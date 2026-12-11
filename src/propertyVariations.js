@@ -8,7 +8,7 @@ export const VARIATION_FIELDS = Object.freeze([
   ['factorsFees', 'Factors / month (£)'], ['repairs', 'Repairs / month (£)'],
   ['applianceReserve', 'Appliance reserve / month (£)'], ['legionella', 'Legionella / month (£)'],
   ['gasCertificate', 'Gas certificate / month (£)'], ['eicr', 'EICR / month (£)'],
-  ['mortgageAdmin', 'Mortgage administration / month (£)'], ['voidsOverride', 'Void reserve / month (£)', true],
+  ['mortgageAdmin', 'Mortgage administration / month (£)', true], ['voidsOverride', 'Void reserve / month (£)', true],
 ])
 const list = value => Array.isArray(value) ? value : []
 const number = value => {
@@ -18,7 +18,7 @@ const number = value => {
   return n
 }
 const financeFields = source => Object.fromEntries(VARIATION_FIELDS.map(([key, , optional]) => [
-  key, optional && (source[key] == null || source[key] === '') ? '' : number(source[key] ?? 0),
+  key, optional && (source[key] == null || source[key] === '') ? (key === 'mortgageAdmin' ? null : '') : number(source[key] ?? 0),
 ]))
 const loanFields = (loan, property, id = loan.id) => {
   const result = {
@@ -46,7 +46,9 @@ export function normalizeVariation(base, draft) {
   const name = String(draft.name || '').trim()
   if (!name || name.length > 80) throw new Error('Enter a variation name (1–80 characters).')
   if (typeof draft.id !== 'string' || !draft.id) throw new Error('Missing variation identity.')
-  const loans = list(draft.loans).map(loan => loanFields(loan, base))
+  if (!Array.isArray(draft.loans) || draft.loans.some(loan => !loan || typeof loan.id !== 'string' || !loan.id)) throw new Error('Invalid variation loan identities.')
+  if (!draft.fields || VARIATION_FIELDS.some(([key]) => !Object.hasOwn(draft.fields, key))) throw new Error('Incomplete variation snapshot.')
+  const loans = draft.loans.map(loan => loanFields(loan, base))
   if (new Set(loans.map(l => l.id)).size !== loans.length || loans.some(l => !l.id)) throw new Error('Duplicate loan identities.')
   return { id: draft.id, name, fields: financeFields(draft.fields || {}), loans }
 }
