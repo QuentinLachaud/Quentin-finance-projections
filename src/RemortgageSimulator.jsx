@@ -7,6 +7,7 @@ import {
   createRemortgageComparison,
   duplicateRemortgageComparison,
   roundedLtv,
+  remortgageOperatingCashflow,
   updateRemortgageScenario,
 } from './remortgage.js'
 import DeleteConfirmDialog from './DeleteConfirmDialog.jsx'
@@ -126,14 +127,7 @@ function FriendlyNumberField({
   </label>
 }
 
-const propertyCashFlowBeforeMortgage = (property) => {
-  if (!property) return 0
-  const nonMortgageFixedCosts = Number(property.fixedCosts || 0) - Number(property.monthlyPayment || 0)
-  return Number(property.rent || 0) - nonMortgageFixedCosts - Number(property.variableCosts || 0)
-}
-
-const optionCashFlow = (property, scenarioResult) =>
-  propertyCashFlowBeforeMortgage(property) - Number(scenarioResult.monthlyPayment ?? scenarioResult.monthlyInterest ?? 0)
+const optionCashFlow = remortgageOperatingCashflow
 
 function ScenarioCard({ title, rateLabel, scenario, property, onChange }) {
   const result = calculateRemortgageScenario(scenario)
@@ -156,7 +150,7 @@ function ScenarioCard({ title, rateLabel, scenario, property, onChange }) {
       {property && <div className="remortgage-scenario-cashflow-metric">
         <small>True cash flow</small>
         <b className={animatedCashFlow >= 0 ? 'positive' : 'negative'}>{money.format(animatedCashFlow)} / month</b>
-        <span>Rent minus property costs and mortgage</span>
+        <span>Property cash flow before company costs and tax</span>
       </div>}
       {!property && <small className="remortgage-scenario-manual-note">Mortgage-only comparison · property cash flow unavailable</small>}
     </header>
