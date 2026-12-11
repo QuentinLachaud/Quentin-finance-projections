@@ -1278,6 +1278,7 @@ function CostsWorkspace({
     const preferenceKey = `property:${property.id}:${fieldKey}`
     return <MoneyPeriodInput
       ariaLabel={`${property.name || 'BTL'} ${fieldKey}`}
+      disabled={Boolean(property.modelVariationName)}
       monthlyValue={monthlyValue}
       period={moneyEntryPeriodFor(normalizedEntryPeriods, preferenceKey)}
       onMonthlyChange={onMonthlyChange}
@@ -1296,7 +1297,7 @@ function CostsWorkspace({
     </section>
 
     <section className="panel property-cost-panel">
-      <header><div><span className="kicker">PROPERTY CASH FLOWS</span><h2>Every property, line by line</h2><p>Income and monthly cost assumptions feed directly into all scenarios and projections.</p></div></header>
+      <header><div><span className="kicker">PROPERTY CASH FLOWS</span><h2>Every property, line by line</h2><p>Income and monthly cost assumptions feed directly into all scenarios and projections. {calculated.some(p => p.modelVariationName) && 'Selected variation inputs are read-only here; edit them in the sidebar. Other property inputs and company costs remain editable original records.'}</p></div></header>
       <div className="property-cost-grid">{calculated.map((property) => {
         const source = properties.find((item) => item.id === property.id)
         const voidsAutomatic = source.voidsOverride === '' || source.voidsOverride == null
@@ -2036,7 +2037,8 @@ function PortfolioApp({ user, accessToken, onReady }) {
     const result = calculateProperty(property, settings)
     return { ...result, operatingCashflow: propertyOperatingCashflow(result, settings), ...propertyVoidHistory(property, state.tenants) }
   }) : calculated
-  const modelWorkspace = ['Overview', 'Projections', 'Acquisition Simulator'].includes(section)
+  const modelFocusedCalculated = modelCalculated.filter(p => modelFocusedProperties.some(source => source.id === p.id))
+  const modelWorkspace = ['Overview', 'Costs & Cash Flows', 'Projections', 'Acquisition Simulator'].includes(section)
   const variationProperty = variationEditor && state.properties.find(p => p.id === variationEditor.propertyId)
 
   const upcomingNotifications = actionableNotifications({
@@ -2086,6 +2088,12 @@ function PortfolioApp({ user, accessToken, onReady }) {
     const next = { ...current }; if (variantId) next[id] = variantId; else delete next[id]; return next
   })
   const openVariation = (id, variant = null) => setVariationEditor({ propertyId: id, variant })
+  const editModelProperty = id => {
+    const actual = state.properties.find(item => item.id === id)
+    const variant = variationsFor(actual).find(v => v.id === variationSelections[id])
+    if (variant) openVariation(id, variant)
+    else openPropertyEditor(id)
+  }
   const saveVariationDraft = (id, draft) => {
     setState(current => saveVariation(current, id, draft))
     selectVariation(id, draft.id)
@@ -2784,7 +2792,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
           </label>}
 
           <div className="ux-context"><span>{experienceEnabled ? 'Consolidated view' : 'Classic view'}</span>{experienceEnabled && <><strong>{lunaPropertySelection && LUNA_WORKSPACES[lunaPropertySelection.workspace] === section ? (calculated.find(p => String(p.id) === lunaPropertySelection.propertyId)?.name || 'Selected property') : section === 'Overview' ? 'Combined enabled portfolio' : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? activeCompany.name : section === 'Banking' ? 'Account-wide banking' : 'Portfolio records'}</strong>{simulatedVoidPropertyIds.size > 0 && <span>· {simulatedVoidPropertyIds.size} simulated void{simulatedVoidPropertyIds.size === 1 ? '' : 's'}</span>}</>}<button type="button" className="text-button" onClick={toggleExperience}>{experienceEnabled ? 'Use classic layout' : 'Try consolidated layout'}</button></div>
-          {(selectedModels.length > 0 || invalidModels.length > 0) && <div className="variation-banner" role="status"><div><strong>{modelWorkspace ? 'What-if model · ' : 'Original records · model variations not applied here'}{modelWorkspace && selectedModels.map(p => p.name + ': ' + p.modelVariationName + (p.active ? '' : ' (excluded)')).join(' · ')}</strong><small>{modelWorkspace ? 'Selected variations affect estimates, not actual records. ' : 'Saved variations are used in Overview, Projections and Acquisition Simulator. '}{invalidModels.length > 0 && 'Invalid variation ignored; using original inputs.'}</small></div><button className="secondary-button small" onClick={() => setVariationSelections({})}>Reset to originals</button></div>}
+          {(selectedModels.length > 0 || invalidModels.length > 0) && <div className="variation-banner" role="status"><div><strong>{modelWorkspace ? 'What-if model · ' : 'Original records · model variations not applied here'}{modelWorkspace && selectedModels.map(p => p.name + ': ' + p.modelVariationName + (p.active ? '' : ' (excluded)')).join(' · ')}</strong><small>{modelWorkspace ? 'Selected variations affect estimates, not actual records. ' : 'Saved variations are used in Overview, Costs & Cash Flows, Projections and Acquisition Simulator. '}{invalidModels.length > 0 && 'Invalid variation ignored; using original inputs.'}</small></div><button className="secondary-button small" onClick={() => setVariationSelections({})}>Reset to originals</button></div>}
           {section === 'Overview' && <>
             <div className="overview-desktop-summary-row">
               <OverviewPortfolioDashboard portfolio={modelPortfolio} settings={state.settings} />
@@ -2808,7 +2816,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
 
                 <div className="overview-property-view-stage" data-view="rows">
                   <section className="overview-property-rows">
-                    {modelCalculated.map((p) => <OverviewPropertyRow key={p.id} property={p} onEdit={id => { const actual = state.properties.find(item => item.id === id); const variant = variationsFor(actual).find(v => v.id === variationSelections[id]); if (variant) openVariation(id, variant); else setEditingId(id) }} onClone={cloneProperty} onToggle={toggleProperty} onOpen={experienceEnabled ? openPropertyHub : setEditingId} />)}
+                    {modelCalculated.map((p) => <OverviewPropertyRow key={p.id} property={p} onEdit={editModelProperty} onClone={cloneProperty} onToggle={toggleProperty} onOpen={experienceEnabled ? openPropertyHub : editModelProperty} />)}
                   </section>
                 </div>
               </div>
@@ -3045,7 +3053,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             onOpenBanking={() => navigateExperience('Banking')}
           />}
 
-          {section === 'Costs & Cash Flows' && <CostsWorkspace properties={focusedProperties} calculated={focusedCalculated} settings={effectiveSettings} portfolio={focusedPortfolio} onPropertyChange={updatePropertyField} onPropertyCommit={commitPropertyTimelineField} onLineItemChange={updateLineItem} onLineItemAdd={addLineItem} onLineItemRemove={removeLineItem} entryPeriodPreferences={state.costsCashflowPreferences} onEntryPeriodPreferencesChange={updateCostsCashflowPreferences} />}
+          {section === 'Costs & Cash Flows' && <CostsWorkspace properties={modelFocusedProperties} calculated={modelFocusedCalculated} settings={effectiveSettings} portfolio={modelFocusedPortfolio} onPropertyChange={(id, key, value) => { if (!modelFocusedCalculated.some(p => p.id === id && p.modelVariationName)) updatePropertyField(id, key, value) }} onPropertyCommit={(id, key, before, after) => { if (!modelFocusedCalculated.some(p => p.id === id && p.modelVariationName)) commitPropertyTimelineField(id, key, before, after) }} onLineItemChange={updateLineItem} onLineItemAdd={addLineItem} onLineItemRemove={removeLineItem} entryPeriodPreferences={state.costsCashflowPreferences} onEntryPeriodPreferencesChange={updateCostsCashflowPreferences} />}
 
           {section === 'Documents & Expenses' && <ExpensesWorkspace expenses={state.expenses} properties={experienceEnabled && lunaSelectionFor('expenses') ? state.properties : includedProperties} contractors={state.contractors || []} contractorTags={state.contractorTags || []} accountType={state.settings.accountType} companyName={effectiveSettings.companyName} captureRequest={documentCaptureRequest} onCaptureRequestConsumed={() => setDocumentCaptureRequest(null)} onChange={updateExpenses} selectionRequest={lunaSelectionFor('expenses')} />}
 
