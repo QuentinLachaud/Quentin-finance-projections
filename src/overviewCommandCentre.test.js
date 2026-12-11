@@ -18,7 +18,7 @@ const propertyRow = app.slice(propertyStart, propertyEnd)
 describe('reversible Overview command centre', () => {
   it('isolates the new styling and preserves all financial calculations', () => {
     expect(main).toContain("import './overviewCommandCentre.css'")
-    expect(overview).toContain('<OverviewPortfolioDashboard portfolio={portfolio} settings={state.settings} />')
+    expect(overview).toContain('<OverviewPortfolioDashboard portfolio={modelPortfolio} settings={state.settings} />')
     expect(dashboard).toContain('value: currency(scenario.cashflow)')
     expect(dashboard).toContain('value: currency(portfolio.totalEquity)')
     expect(dashboard).toContain('percent(portfolioLtv, 1)')
@@ -52,7 +52,7 @@ describe('reversible Overview command centre', () => {
     expect(propertyRow).toContain('<span>Net yield</span>')
     expect(propertyRow).toContain('<PropertyFinancingSummary property={property} variant="row" />')
     expect(propertyRow).toContain('onClick={() => onOpen(property.id)}')
-    expect(overview).toContain('onOpen={experienceEnabled ? openPropertyHub : setEditingId}')
+    expect(overview).toContain('onOpen={experienceEnabled ? openPropertyHub : editModelProperty}')
     expect(overview).toContain('onToggle={toggleProperty}')
   })
 
