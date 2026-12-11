@@ -98,7 +98,7 @@ export const buildNextBtlProjection = ({
     const targetPrice = targetPriceAtMonth(priceToday, annualAppreciationRate, month)
     const costs = acquisitionCosts({ ...assumptions, purchasePrice: targetPrice })
     const buyingPower = maxAffordablePurchasePrice(availableCash, assumptions, { precision: 0.01 })
-    const affordable = costs.cashRequired <= availableCash + 1e-7
+    const affordable = surplus + cumulative + potentialEquityRelease >= -1e-7 && costs.cashRequired <= availableCash + 1e-7
     const point = {
       month,
       date: projectionDateAtMonth(startDate, month),
