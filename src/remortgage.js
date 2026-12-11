@@ -40,11 +40,17 @@ export const createRemortgageComparison = (property = null) => {
     && Number.isFinite(Number(property.currentRate))
   const rate = nonNegative(hasCurrentRate ? property.currentRate : property?.baseRate) * 100
   const scenario = createRemortgageScenario({ propertyValue, loanAmount, rate })
+  const linked = Array.isArray(property?.financeLoans) && property.financeLoans.length > 0
+  const baseline = linked ? property.financeLoans.map(loan => loanFinancials(loan)) : []
+  const balance = baseline.reduce((sum, loan) => sum + loan.balance, 0)
+  const baseRate = balance ? baseline.reduce((sum, loan) => sum + loan.balance * loan.rate, 0) / balance : 0
+  const currentLoans = linked ? property.financeLoans.map(loan => ({ ...loan, rate: Math.max(0, number(loan.rate) + (rate / 100 - baseRate)) })) : []
+  const recordedPayments = linked ? Object.fromEntries([['currentMonthlyInterest',property.monthlyInterestCost],['currentMonthlyPayment',property.monthlyPayment]].filter(([,v])=>v != null && v !== '' && Number.isFinite(Number(v)))) : {}
   return {
     id: makeId(),
     sourcePropertyId: property?.id || '',
     name: property?.name ? `${property.name} remortgage` : 'Manual remortgage',
-    left: { ...scenario, ...(Array.isArray(property?.financeLoans) ? { currentLoans: property.financeLoans, financeScope: property.financeLoans.length > 1 ? 'whole-property' : 'single-loan' } : {}) },
+    left: { ...scenario, ...(linked ? { currentLoans, ...recordedPayments, financeScope: currentLoans.length > 1 ? 'whole-property' : 'single-loan' } : {}) },
     right: { ...scenario },
   }
 }
@@ -108,9 +114,9 @@ export const calculateRemortgageScenario = (scenario) => {
   const effectiveLoan = actual ? financing.reduce((sum, loan) => sum + loan.balance, 0)
     : current.loanAmount + (current.addFeeToLoan ? fee : 0)
   const resultingLtv = current.propertyValue ? effectiveLoan / current.propertyValue * 100 : 0
-  const monthlyInterest = actual ? financing.reduce((sum, loan) => sum + loan.monthlyInterestCost, 0)
+  const monthlyInterest = actual ? (current.currentMonthlyInterest != null && current.currentMonthlyInterest !== '' && Number.isFinite(Number(current.currentMonthlyInterest)) ? nonNegative(current.currentMonthlyInterest) : financing.reduce((sum, loan) => sum + loan.monthlyInterestCost, 0))
     : effectiveLoan * current.rate / 100 / 12
-  const monthlyPayment = actual ? financing.reduce((sum, loan) => sum + loan.monthlyPayment, 0) : monthlyInterest
+  const monthlyPayment = actual ? (current.currentMonthlyPayment != null && current.currentMonthlyPayment !== '' && Number.isFinite(Number(current.currentMonthlyPayment)) ? nonNegative(current.currentMonthlyPayment) : financing.reduce((sum, loan) => sum + loan.monthlyPayment, 0)) : monthlyInterest
   return {
     ...current, fee, effectiveLoan, resultingLtv, monthlyInterest, monthlyPayment,
     annualInterest: monthlyInterest * 12,
@@ -133,6 +139,21 @@ export const compareRemortgageScenarios = (leftScenario, rightScenario) => {
     feeChange: right.fee - left.fee,
     upfrontFeeChange: right.upfrontFee - left.upfrontFee,
     equityChange: right.equity - left.equity,
-    equityRelease: left.equity - right.equity,
+    // Valuation changes are not cash proceeds. Financed fees increase debt,
+    // but are paid to the lender, not released to the owner.
+    equityRelease: right.effectiveLoan - left.effectiveLoan - right.fee,
+    grossAdditionalBorrowing: right.effectiveLoan - left.effectiveLoan,
+    netCashReleased: right.effectiveLoan - left.effectiveLoan - right.fee,
   }
+}
+
+// Keep the property-level operating model (including management and void
+// reserves) intact; substitute only the hypothetical mortgage payment.
+export const remortgageOperatingCashflow = (property, scenarioResult) => {
+  if (!property) return -number(scenarioResult.monthlyPayment)
+  const currentMortgage = number(property.monthlyPayment)
+  const known = property.operatingCashflow != null && property.operatingCashflow !== '' && Number.isFinite(Number(property.operatingCashflow))
+  const beforeMortgage = known ? number(property.operatingCashflow) + currentMortgage
+    : number(property.rent) - number(property.fixedCosts) + currentMortgage - number(property.variableCosts)
+  return beforeMortgage - number(scenarioResult.monthlyPayment ?? scenarioResult.monthlyInterest)
 }

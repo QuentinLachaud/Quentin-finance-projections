@@ -31,8 +31,8 @@ export const startingSurplusCash = ({
   preserveBuffer = true,
   bufferMonths = DEFAULT_NEXT_BTL_BUFFER_MONTHS,
 }) => {
-  const cash = Math.max(0, finite(cashHeld))
-  if (!preserveBuffer) return cash
+  const cash = finite(cashHeld)
+  if (!preserveBuffer) return Math.max(0, cash)
   const monthlyCosts = Math.max(0, finite(monthlyOperatingCosts))
   const months = Math.max(0, finite(bufferMonths, DEFAULT_NEXT_BTL_BUFFER_MONTHS))
   return Math.max(0, cash - monthlyCosts * months)
@@ -48,7 +48,7 @@ export const cumulativeProjectedCash = ({
   const index = Math.min(2, Math.max(0, Math.trunc(finite(scenarioIndex))))
   const scenario = projectionPoint?.scenarios?.[index] || {}
   if (includeExtraction && isCompany) return finite(scenario.cashflow)
-  return finite(scenario.cashPot) - Math.max(0, finite(startingCashHeld))
+  return finite(scenario.cashPot) - finite(startingCashHeld)
 }
 
 const projectionDateAtMonth = (startDate, month) => {
@@ -83,7 +83,8 @@ export const buildNextBtlProjection = ({
   const priceToday = Math.max(0, finite(targetPriceToday))
   const horizon = Math.max(0, Math.trunc(finite(maxMonths, DEFAULT_NEXT_BTL_MAX_MONTHS)))
   const assumptions = normalizeAcquisitionAssumptions(acquisitionAssumptions)
-  const surplus = Math.max(0, finite(startingSurplus))
+  // Carry any reserve or cash deficit forward until it is actually covered.
+  const surplus = finite(startingSurplus)
 
   if (priceToday <= 0) {
     return { status: 'invalid', points: [], crossing: null, maxMonths: horizon, assumptions }
@@ -97,7 +98,7 @@ export const buildNextBtlProjection = ({
     const targetPrice = targetPriceAtMonth(priceToday, annualAppreciationRate, month)
     const costs = acquisitionCosts({ ...assumptions, purchasePrice: targetPrice })
     const buyingPower = maxAffordablePurchasePrice(availableCash, assumptions, { precision: 0.01 })
-    const affordable = costs.cashRequired <= availableCash + 1e-7
+    const affordable = surplus + cumulative + potentialEquityRelease >= -1e-7 && costs.cashRequired <= availableCash + 1e-7
     const point = {
       month,
       date: projectionDateAtMonth(startDate, month),
@@ -138,6 +139,8 @@ export const projectTimeToNextBtl = ({
   maxMonths = DEFAULT_NEXT_BTL_MAX_MONTHS,
   now = new Date(),
 }) => {
+  // Callers may pass the whole portfolio; never count explicitly excluded BTLs as collateral.
+  properties = properties.filter(property => property?.active !== false)
   const basePortfolio = portfolio || calculatePortfolio(properties, settings, now)
   const monthlyOperatingCosts = Math.max(0, finite(basePortfolio.fixedCosts) + finite(basePortfolio.variableCosts))
   const reserveCash = preserveBuffer ? monthlyOperatingCosts * Math.max(0, finite(bufferMonths, DEFAULT_NEXT_BTL_BUFFER_MONTHS)) : 0
@@ -147,6 +150,7 @@ export const projectTimeToNextBtl = ({
     preserveBuffer,
     bufferMonths,
   })
+  const fundingBalance = finite(basePortfolio.cashHeld) - reserveCash
   const isCompany = settings.accountType !== 'private'
   const releaseMode = equityReleaseMode === 'realistic' ? 'realistic' : 'smooth'
   const projectionHorizon = Math.max(0, Math.trunc(finite(maxMonths, DEFAULT_NEXT_BTL_MAX_MONTHS)))
@@ -184,7 +188,7 @@ export const projectTimeToNextBtl = ({
       targetPriceToday,
       annualAppreciationRate,
       acquisitionAssumptions,
-      startingSurplus,
+      startingSurplus: fundingBalance,
       cumulativeCashByMonth,
       potentialEquityReleaseByMonth,
       startDate: now,
@@ -196,6 +200,7 @@ export const projectTimeToNextBtl = ({
       scenario: NEXT_BTL_SCENARIOS[Math.min(2, Math.max(0, Math.trunc(finite(scenarioIndex))))],
       monthlyOperatingCosts,
       reserveCash,
+      reserveShortfall: Math.max(0, reserveCash - finite(basePortfolio.cashHeld)),
       startingSurplus,
       preserveBuffer,
       includeExtraction: Boolean(includeExtraction && isCompany),
@@ -234,7 +239,7 @@ export const projectTimeToNextBtl = ({
       baselineCumulativeCashByMonth[month],
       baselineCumulativeCashByMonth.length ? baselineCumulativeCashByMonth[baselineCumulativeCashByMonth.length - 1] : 0,
     )
-    const cashWithoutRelease = Math.max(0, startingSurplus + cumulative)
+    const cashWithoutRelease = fundingBalance + cumulative
     const targetPrice = targetPriceAtMonth(targetPriceToday, annualAppreciationRate, month)
     const cashRequired = acquisitionCosts({ ...assumptions, purchasePrice: targetPrice }).cashRequired
 
@@ -277,7 +282,7 @@ export const projectTimeToNextBtl = ({
     targetPriceToday,
     annualAppreciationRate,
     acquisitionAssumptions,
-    startingSurplus,
+    startingSurplus: fundingBalance,
     cumulativeCashByMonth,
     potentialEquityReleaseByMonth,
     startDate: now,
@@ -289,6 +294,7 @@ export const projectTimeToNextBtl = ({
     scenario: NEXT_BTL_SCENARIOS[Math.min(2, Math.max(0, Math.trunc(finite(scenarioIndex))))],
     monthlyOperatingCosts,
     reserveCash,
+    reserveShortfall: Math.max(0, reserveCash - finite(basePortfolio.cashHeld)),
     startingSurplus,
     preserveBuffer,
     includeExtraction: Boolean(includeExtraction && isCompany),
