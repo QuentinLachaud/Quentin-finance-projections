@@ -4,6 +4,7 @@ import { GripVertical, Pencil, Plus, Trash2, X } from 'lucide-react'
 import DeleteConfirmDialog from './DeleteConfirmDialog.jsx'
 import { useBankPerformanceData } from './useBankPerformanceData.js'
 import { hasChartValue, overlayActualBankSeries } from './actualPerformanceSeries.js'
+import { lastCompleteComparison } from './portfolioExperience.js'
 import {
   DEFAULT_PERFORMANCE_SERIES,
   PERFORMANCE_SCENARIOS,
@@ -252,6 +253,9 @@ export default function PerformanceWorkspace({
   settings = {},
   onAssumptionChange,
   selectionRequest = null,
+  showReconciliation = false,
+  bankScopeKnown = true,
+  onOpenBanking,
 }) {
   const activeProperties = properties.filter((property) => property?.active !== false)
   const [scope, setScope] = useState('portfolio')
@@ -281,7 +285,9 @@ export default function PerformanceWorkspace({
     fromMonth: model.startMonth,
     toMonth: model.todayMonth,
   }), [bankData.transactions, scope, model.startMonth, model.todayMonth])
-  const chartModel = useMemo(() => overlayActualBankSeries(model, actualBankSeries), [model, actualBankSeries])
+  const unscopedBanking = showReconciliation && !bankScopeKnown && scope === 'portfolio'
+  const chartModel = useMemo(() => overlayActualBankSeries(model, unscopedBanking ? [] : actualBankSeries), [model, actualBankSeries, unscopedBanking])
+  const comparison = lastCompleteComparison(chartModel.points || [], model.todayMonth)
   const assumptions = resolvePerformanceAssumptions(settings, scope)
   const scopedProperty = activeProperties.find((property) => property.id === scope) || null
   const visibleUpdates = updates.filter((entry) => entry.kind === updateKind && (scope === 'portfolio' || entry.propertyId === scope))
@@ -421,6 +427,14 @@ export default function PerformanceWorkspace({
 
     {!bankData.available && <p className="performance-v2-bank-note">Actual Banking series become available when Banking has imported or connected transaction data.</p>}
 
+    {showReconciliation && <section className="ux-reconciliation" aria-label="Actual versus expected cash flow">
+      <h3>Actual versus expected</h3>
+      {unscopedBanking ? <p>Bank accounts are not assigned to companies. Company-wide actual cash flow cannot be compared safely. Select a property with categorised transactions instead.</p> : comparison ? <>
+        <p>{monthLabel(comparison.date, true)} · latest past month with both recorded bank movement and model data. Coverage may be incomplete; this is not a reconciled bank statement.</p>
+        <dl className="ux-facts">{[['Expected',comparison.expected],['Recorded actual',comparison.actual],['Variance',comparison.variance]].map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{currency(value)}</dd></div>)}</dl>
+      </> : <p>No comparable prior month with recorded Banking data.</p>}
+      {onOpenBanking && <button type="button" className="text-button" onClick={onOpenBanking}>Review bank transactions</button>}
+    </section>}
     <div className="performance-v2-chart-stack">
       <article className="performance-v2-chart-card performance-v2-chart-card-monthly">
         <div className="performance-v2-chart-head">
