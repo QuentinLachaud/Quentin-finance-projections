@@ -1,17 +1,31 @@
-.variation-menu { margin: -2px 0 6px 14px; min-width: 0; }
-.sidebar nav .variation-trigger { display:flex; align-items:center; gap:6px; width:100%; min-height:26px; padding:3px 5px; font-size:11px; opacity:.8; text-align:left; background:transparent; }
-.variation-trigger > span:first-of-type { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.variation-dot { flex:none; width:6px; height:6px; background:#f0b65d; border-radius:50%; margin-left:auto; }
-.variation-options { border-left:1px solid rgba(255,255,255,.16); margin:2px 0 4px 5px; padding-left:6px; animation:variant-reveal .16s ease-out; }
-@keyframes variant-reveal { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:translateY(0); } }
-.sidebar nav .variation-option { display:flex; align-items:center; gap:5px; flex:1; min-width:0; width:100%; text-align:left; padding:6px 4px; font-size:11px; background:transparent; }
+.sidebar nav .property-nav-row > button.variation-trigger {
+  position:relative; flex:0 0 30px; width:30px; min-width:30px; height:32px; min-height:32px;
+  display:grid; place-items:center; padding:0; margin:0; gap:0; border-radius:8px;
+  background:transparent; color:#9aa39f; transition:background .16s,color .16s;
+}
+.sidebar nav .property-nav-row > button.variation-trigger:hover,
+.sidebar nav .property-nav-row > button.variation-trigger[aria-expanded="true"] { background:#26342f; color:#fff; }
+.sidebar nav .property-nav-row > button.variation-trigger.has-selection { color:#f0b65d; }
+.variation-dot { position:absolute; right:3px; top:3px; width:5px; height:5px; background:currentColor; border-radius:50%; }
+.variation-popover { position:fixed; z-index:3400; width:min(340px,calc(100vw - 16px)); max-height:min(420px,calc(100dvh - 16px)); display:flex; flex-direction:column; padding:8px; border:1px solid var(--ui-line,var(--line)); border-radius:14px; background:var(--ui-surface,var(--panel,#fff)); color:var(--text,var(--ink)); box-shadow:0 12px 40px #0003; animation:variant-reveal .14s ease-out; }
+@keyframes variant-reveal { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:translateY(0); } }
+.variation-popover-header { display:flex; align-items:center; justify-content:space-between; padding:6px 7px 10px; gap:10px; }
+.variation-popover-header strong { display:block; font-size:15px; }
+.variation-popover-header small { display:block; font-size:11px; color:var(--muted); margin-top:3px; }
+.variation-options { overflow:auto; min-height:0; overscroll-behavior:contain; scrollbar-width:thin; }
+.variation-popover button { font:inherit; border:0; color:inherit; cursor:pointer; }
+.variation-popover .variation-option { display:flex; align-items:center; gap:6px; flex:1; min-width:0; width:100%; text-align:left; padding:9px 8px; font-size:12px; background:transparent; border-radius:8px; }
 .variation-option > span { min-width:0; flex:1; overflow:hidden; }
 .variation-option b,.variation-option small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.variation-option small { font-size:9px; margin:2px 0 0; opacity:.7; text-transform:none; letter-spacing:0; }
-.sidebar nav .variation-option.chosen { background:rgba(255,255,255,.1); border-radius:5px; }
-.variation-option-row { display:flex; align-items:center; min-width:0; gap:1px; }
-.sidebar nav .variation-icon { display:grid; place-items:center; padding:3px; width:22px; min-width:22px; min-height:28px; background:transparent; opacity:.7; }
-.sidebar nav .variation-add { display:flex; gap:5px; align-items:center; font-size:11px; padding:7px 4px; background:transparent; }
+.variation-option small { font-size:10px; margin-top:4px; color:var(--muted); }
+.variation-popover .chosen { background:color-mix(in srgb,var(--accent,var(--green)) 11%,transparent); border-radius:8px; }
+.variation-popover .variation-option[aria-pressed="true"] > svg { color:var(--accent,var(--green)); flex:none; }
+.variation-option-row { display:flex; align-items:center; min-width:0; gap:1px; margin:2px 0; padding-right:2px; }
+.variation-popover .variation-icon { display:grid; place-items:center; padding:0; width:28px; min-width:28px; height:32px; background:transparent; color:var(--muted); border-radius:7px; }
+.variation-popover .variation-option:hover,.variation-popover .variation-icon:hover { background:color-mix(in srgb,var(--text,var(--ink)) 7%,transparent); color:var(--text,var(--ink)); }
+.variation-popover .variation-add { display:flex; gap:7px; align-items:center; justify-content:center; font-size:12px; font-weight:600; margin-top:7px; padding:10px 8px; border-top:1px solid var(--ui-line,var(--line)); background:transparent; color:var(--accent,var(--green)); flex:none; }
+.variation-popover button:focus-visible,.variation-trigger:focus-visible { outline:2px solid var(--accent,#77d3a8); outline-offset:1px; }
+@media(max-width:760px) { .sidebar nav .property-nav-row > button.variation-trigger { height:38px; min-height:38px; flex-basis:32px; width:32px; } .variation-popover .variation-icon { width:32px; min-width:32px; height:40px; } }
 .variation-banner { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 14px; margin-bottom:12px; border:1px solid var(--border, #8885); border-radius:10px; background:var(--surface, transparent); }
 .variation-banner div { flex:1; min-width:180px; }
 .variation-banner strong,.variation-banner small { display:block; }
@@ -34,5 +48,5 @@
 .variation-loan summary { cursor:pointer; font-weight:600; font-size:12px; padding:5px 0; }
 .variation-loan[open] summary { margin-bottom:12px; }
 .variation-error { color:#d55; }
-@media(max-width:520px){ .variation-fields { grid-template-columns:1fr; } .variation-dialog header,.variation-dialog footer,.variation-editor-body { padding:12px; } .sidebar nav .variation-icon { min-width:29px; min-height:34px; } }
-@media(prefers-reduced-motion:reduce){ .variation-options { animation:none; } }
+@media(max-width:520px){ .variation-fields { grid-template-columns:1fr; } .variation-dialog header,.variation-dialog footer,.variation-editor-body { padding:12px; } }
+@media(prefers-reduced-motion:reduce){ .variation-popover { animation:none; } }

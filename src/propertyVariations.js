@@ -52,6 +52,34 @@ export function normalizeVariation(base, draft) {
   if (new Set(loans.map(l => l.id)).size !== loans.length || loans.some(l => !l.id)) throw new Error('Duplicate loan identities.')
   return { id: draft.id, name, fields: financeFields(draft.fields || {}), loans }
 }
+// IDs are encoded as a pair, so duplicate display names and separator characters
+// cannot resolve to the wrong property or variant.
+export const variationSourceKey = (propertyId, variantId = null) => JSON.stringify([propertyId, variantId])
+export function variationSourceGroups(properties, baseId) {
+  return list(properties).map(property => ({
+    id: property.id,
+    label: property.name + (property.postcode ? ' · ' + property.postcode : '') + (property.id === baseId ? ' (this BTL)' : ''),
+    options: [
+      { value: variationSourceKey(property.id), label: 'Original' },
+      ...variationsFor(property).map(variant => ({ value: variationSourceKey(property.id, variant.id), label: variant.name + ' (variation)' })),
+    ],
+  }))
+}
+export function cloneVariationSource(base, properties, loans, sourceKey, name) {
+  let ids
+  try { ids = JSON.parse(sourceKey) } catch { throw new Error('Invalid copy source.') }
+  if (!Array.isArray(ids) || ids.length !== 2 || typeof ids[0] !== 'string' || (ids[1] !== null && typeof ids[1] !== 'string')) throw new Error('Invalid copy source.')
+  const source = list(properties).find(p => p.id === ids[0])
+  if (!source) throw new Error('Source property no longer exists.')
+  if (ids[1] === null) return newVariation(base, source, loans, name)
+  const stored = variationsFor(source).find(v => v.id === ids[1])
+  if (!stored) throw new Error('Source variation no longer exists.')
+  const variant = normalizeVariation(source, stored)
+  return {
+    id: crypto.randomUUID(), name, fields: { ...variant.fields },
+    loans: variant.loans.map(loan => loanFields(loan, base, crypto.randomUUID())),
+  }
+}
 export function saveVariation(state, propertyId, draft) {
   const base = state.properties.find(p => p.id === propertyId)
   if (!base) throw new Error('Property no longer exists.')

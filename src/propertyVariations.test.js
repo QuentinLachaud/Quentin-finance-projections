@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createBlankProperty } from './data.js'
-import { newVariation, saveVariation, removeVariation, promoteVariation, variationModelProperties, variationsFor } from './propertyVariations.js'
+import { newVariation, saveVariation, removeVariation, promoteVariation, variationModelProperties, variationsFor, variationSourceKey, variationSourceGroups, cloneVariationSource } from './propertyVariations.js'
 import { calculatePortfolio, projectPortfolio } from './calculations.js'
 import { calculateMultiCompanyPortfolio, createPortfolioCompany } from './multiCompany.js'
 import { applySimulatedVoids } from './voidSimulation.js'
@@ -109,5 +109,37 @@ describe('Property variations are isolated financial models', () => {
     expect(variationModelProperties(broken,s.loans,{p1:draft.id})[0]).toMatchObject({rent:1000,modelVariationError:true})
     const removed = removeVariation(s,'p1',draft.id)
     expect(variationModelProperties(removed.properties,removed.loans,{p1:draft.id})[0].rent).toBe(1000)
+  })
+})
+
+describe('Clone sources for saved property variants', () => {
+  it('lists every original and variant under its property without relying on names', () => {
+    const {state:s,draft} = add(fixture())
+    expect(variationSourceGroups(s.properties,'p2')).toEqual([
+      { id:'p1', label:'BTL1', options:[{value:variationSourceKey('p1'),label:'Original'},{value:variationSourceKey('p1',draft.id),label:'Higher rent (variation)'}] },
+      { id:'p2', label:'BTL2 (this BTL)', options:[{value:variationSourceKey('p2'),label:'Original'}] },
+    ])
+  })
+  it.each(['p1','p2'])('clones the saved assumptions, not actual loans, to %s', targetId => {
+    const {state:s,draft} = add(fixture())
+    const snapshot = structuredClone(s)
+    const base = s.properties.find(p=>p.id===targetId)
+    const clone = cloneVariationSource(base,s.properties,s.loans,variationSourceKey('p1',draft.id),'Clone')
+    expect(clone.id).not.toBe(draft.id)
+    expect(clone.fields).toEqual(draft.fields)
+    expect(clone.loans.map(({id,propertyId,...fields})=>fields)).toEqual(draft.loans.map(({id,propertyId,...fields})=>fields))
+    expect(clone.loans.every(l=>l.propertyId===targetId && !draft.loans.some(old=>old.id===l.id) && !s.loans.some(old=>old.id===l.id))).toBe(true)
+    clone.fields.rent = 900
+    clone.loans[0].rate = .07
+    expect(s).toEqual(snapshot)
+  })
+  it('copies originals and fails closed for missing or malformed variation sources', () => {
+    const s = fixture(), base = s.properties[0]
+    const copy = cloneVariationSource(base,s.properties,s.loans,variationSourceKey('p2'),'Copy')
+    expect(copy.fields.rent).toBe(1100)
+    expect(copy.loans[0].principalAmount).toBe(80000)
+    for (const key of ['oops',variationSourceKey('missing'),variationSourceKey('p1','missing')]) {
+      expect(()=>cloneVariationSource(base,s.properties,s.loans,key,'Copy')).toThrow()
+    }
   })
 })

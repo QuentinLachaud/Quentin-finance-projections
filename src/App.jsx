@@ -2562,6 +2562,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             <small>YOUR BTLS</small>
             {calculated.map((p) => <React.Fragment key={p.id}><div className={`property-nav-row ${p.active ? 'included' : 'excluded'}`}>
               <button className="property-nav" onClick={() => { if (experienceEnabled) { openPropertyHub(p.id); return } setSection('Properties'); setSearch(p.name); setMobilePropertyId(p.id); setMobileNavOpen(false) }}><span>{p.name}<small>{p.postcode}</small></span></button>
+              <VariationMenu property={p} selected={variationSelections[p.id]} onSelect={variantId => selectVariation(p.id, variantId)} onAdd={() => openVariation(p.id)} onEdit={v => openVariation(p.id, v)} onRemove={v => deleteVariation(p.id, v)} onPromote={v => createPropertyFromVariation(p.id, v)} />
               <button
                 type="button"
                 className={`property-nav-void ${p.simulatedVoid ? 'is-void' : 'is-rented'}`}
@@ -2583,7 +2584,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
                 />
                 <i />
               </label>
-            </div><VariationMenu property={p} selected={variationSelections[p.id]} onSelect={variantId => selectVariation(p.id, variantId)} onAdd={() => openVariation(p.id)} onEdit={v => openVariation(p.id, v)} onRemove={v => deleteVariation(p.id, v)} onPromote={v => createPropertyFromVariation(p.id, v)} /></React.Fragment>)}
+            </div></React.Fragment>)}
           </nav>
           <details className="sidebar-model-inputs sidebar-disclosure sidebar-model-inputs-desktop">
             <summary>
