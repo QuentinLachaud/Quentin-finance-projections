@@ -4,6 +4,7 @@ import { acquisitionCosts, maxAffordablePurchasePrice } from './acquisitionEngin
 import { projectTimeToNextBtl } from './nextBtlProjection.js'
 import { compareRemortgageScenarios, createRemortgageComparison, calculateRemortgageScenario } from './remortgage.js'
 import { withPropertyLoans } from './loans.js'
+import { buildPerformanceModel } from './performance.js'
 
 const now = new Date('2026-07-15T12:00:00')
 const settings = { accountType:'company', cashHeld:0, appreciationRate:0, rentGrowthRate:0, rateShock:0, companyCosts:[], extractions:[], fullyManaged:false }
@@ -79,5 +80,26 @@ describe('planning arithmetic audit',()=>{
     const cash=acquisitionCosts({...config,purchasePrice:price}).cashRequired
     expect(maxAffordablePurchasePrice(cash,config)).toBeCloseTo(price,7)
     expect(acquisitionCosts({...config,purchasePrice:price+.01}).cashRequired).toBeGreaterThan(cash)
+  })
+})
+
+describe('Performance planning reconciliation',()=>{
+  it('does not invent wealth by omitting the last repayment',()=>{
+    const p={...canonical,purchasePrice:200000,purchaseDate:'2025-01-01',operatingCashflow:-800,monthlyPayment:800}
+    const model=buildPerformanceModel({properties:[p],settings,scope:'p',horizonYears:1,now})
+    const initial=model.actualPoints.at(-1)
+    const points=model.projectionPoints
+    expect(points[0].debt).toBe(1600)
+    expect(points[1].debt).toBe(800)
+    expect(points[2].debt).toBe(0)
+    expect(points[2].netCash-initial.netCash).toBeCloseTo(-2400,6)
+    expect(points[3].netCash).toBeCloseTo(points[2].netCash,6)
+    expect(points[2].wealth).toBeCloseTo(initial.wealth,6)
+  })
+  it('increases automatic void allowances with rent instead of treating all rent growth as profit',()=>{
+    const p={...property,purchasePrice:200000,purchaseDate:'2025-01-01',loanAmount:0,rent:1200,voidsOverride:'',operatingCashflow:1100}
+    const model=buildPerformanceModel({properties:[p],settings:{...settings,rentGrowthRate:.12},scope:'p',horizonYears:1,now})
+    expect(model.projection.monthlyRent).toBeCloseTo(1344,6)
+    expect(model.projection.annualNetCashflow).toBeCloseTo(1232*12,6)
   })
 })
