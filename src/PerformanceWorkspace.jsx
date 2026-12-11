@@ -279,14 +279,14 @@ export default function PerformanceWorkspace({
   const model = useMemo(() => buildTheoreticalPerformanceProjection({
     properties, loans, settings, scope, scenarioId, horizonYears, excludeExtractions,
   }), [properties, loans, settings, scope, scenarioId, horizonYears, excludeExtractions])
-  const actualBankSeries = useMemo(() => buildActualBankCashflowSeries({
+  const unscopedBanking = showReconciliation && !bankScopeKnown && scope === 'portfolio'
+  const actualBankSeries = useMemo(() => unscopedBanking ? [] : buildActualBankCashflowSeries({
     transactions: bankData.transactions,
     scope,
     fromMonth: model.startMonth,
     toMonth: model.todayMonth,
-  }), [bankData.transactions, scope, model.startMonth, model.todayMonth])
-  const unscopedBanking = showReconciliation && !bankScopeKnown && scope === 'portfolio'
-  const chartModel = useMemo(() => overlayActualBankSeries(model, unscopedBanking ? [] : actualBankSeries), [model, actualBankSeries, unscopedBanking])
+  }), [bankData.transactions, scope, model.startMonth, model.todayMonth, unscopedBanking])
+  const chartModel = useMemo(() => overlayActualBankSeries(model, actualBankSeries), [model, actualBankSeries])
   const comparison = lastCompleteComparison(chartModel.points || [], model.todayMonth)
   const assumptions = resolvePerformanceAssumptions(settings, scope)
   const scopedProperty = activeProperties.find((property) => property.id === scope) || null
