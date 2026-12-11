@@ -1698,7 +1698,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
     const savedSection = window.localStorage.getItem(sectionStorageKey)
     return workspaceNavigation.some(([label]) => label === savedSection) ? savedSection : 'Overview'
   })
-  const [experienceEnabled, setExperienceEnabled] = useState(() => window.localStorage.getItem('btl-consolidated-ui:' + user.id) !== 'off')
+  const [experienceEnabled, setExperienceEnabled] = useState(() => new URLSearchParams(window.location.search).get('classic') !== '1' && window.localStorage.getItem('btl-consolidated-ui:' + user.id) !== 'off')
   const [scenarioPreviewOpen, setScenarioPreviewOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [advancedPropertyView, setAdvancedPropertyView] = useState(false)
@@ -2727,7 +2727,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             </select>
           </label>}
 
-          <div className="ux-context"><span>{experienceEnabled ? 'Consolidated view' : 'Classic view'}</span>{experienceEnabled && <><strong>{section === 'Overview' ? 'Combined enabled portfolio' : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? activeCompany.name : section === 'Banking' ? 'Account-wide banking' : 'Portfolio records'}</strong>{simulatedVoidPropertyIds.size > 0 && <span>· {simulatedVoidPropertyIds.size} simulated void{simulatedVoidPropertyIds.size === 1 ? '' : 's'}</span>}</>}<button type="button" className="text-button" onClick={toggleExperience}>{experienceEnabled ? 'Use classic layout' : 'Try consolidated layout'}</button></div>
+          <div className="ux-context"><span>{experienceEnabled ? 'Consolidated view' : 'Classic view'}</span>{experienceEnabled && <><strong>{lunaPropertySelection && LUNA_WORKSPACES[lunaPropertySelection.workspace] === section ? (calculated.find(p => String(p.id) === lunaPropertySelection.propertyId)?.name || 'Selected property') : section === 'Overview' ? 'Combined enabled portfolio' : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? activeCompany.name : section === 'Banking' ? 'Account-wide banking' : 'Portfolio records'}</strong>{simulatedVoidPropertyIds.size > 0 && <span>· {simulatedVoidPropertyIds.size} simulated void{simulatedVoidPropertyIds.size === 1 ? '' : 's'}</span>}</>}<button type="button" className="text-button" onClick={toggleExperience}>{experienceEnabled ? 'Use classic layout' : 'Try consolidated layout'}</button></div>
           {section === 'Overview' && <>
             <div className="overview-desktop-summary-row">
               <OverviewPortfolioDashboard portfolio={portfolio} settings={state.settings} />
@@ -2804,7 +2804,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             <section className={`properties-controls-bar ${propertyWorkspaceView === 'single' ? 'property-single-controls' : ''}`} aria-label="Property workspace controls">
               <div className="table-tools properties-tools">
                 <div className="property-view-mode property-workspace-mode" role="group" aria-label="Property workspace view">
-                  {experienceEnabled && <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'hub' ? 'active' : ''}`} aria-pressed={propertyWorkspaceView === 'hub'} onClick={() => changePropertyWorkspaceView('hub')}>Manage</button>}
+                  {experienceEnabled && <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'hub' ? 'active' : ''}`} data-ux-manage="true" aria-pressed={propertyWorkspaceView === 'hub'} onClick={() => changePropertyWorkspaceView('hub')}>Manage</button>}
                   <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'compare' ? 'active' : ''}`} aria-pressed={propertyWorkspaceView === 'compare'} onClick={() => changePropertyWorkspaceView('compare')}>Compare</button>
                   <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'timeline' ? 'active' : ''}`} aria-pressed={propertyWorkspaceView === 'timeline'} onClick={() => changePropertyWorkspaceView('timeline')}>Timeline</button>
                   <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'single' ? 'active' : ''}`} aria-pressed={propertyWorkspaceView === 'single'} onClick={() => changePropertyWorkspaceView('single')}>Single property</button>
@@ -3082,7 +3082,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
 
       <nav className="mobile-bottom-nav" aria-label="Mobile workspace navigation">
         {experienceEnabled ? [['Overview','Overview',Gauge],['Properties','Portfolio',Home],['Banking','Finances',WalletCards],['Performance','Planning',TrendingUp]].map(([label,shortLabel,Icon]) => <button type="button" key={label} className={section === label ? 'active' : ''} onClick={() => navigateExperience(label)}><Icon size={20}/><span>{shortLabel}</span></button>) : visibleWorkspaceNavigation.slice(0, 4).map(([label, shortLabel, Icon]) => <button key={label} className={section === label ? 'active' : ''} onClick={() => navigateMobile(label)}><Icon size={20} /><span>{prankWorkspaceLabel(shortLabel, prankMode)}</span></button>)}
-        <button className={visibleWorkspaceNavigation.slice(4).some(([label]) => label === section) ? 'active' : ''} onClick={() => setMobileNavOpen(true)}><Menu size={20} /><span>More</span></button>
+        <button className={(experienceEnabled ? !['Overview','Properties','Banking','Performance'].includes(section) : visibleWorkspaceNavigation.slice(4).some(([label]) => label === section)) ? 'active' : ''} onClick={() => setMobileNavOpen(true)}><Menu size={20} /><span>More</span></button>
       </nav>
 
         {editing && <EditDrawer companies={isCompanyAccount ? state.companies : []} property={editing} loans={loansForProperty(state.loans || [], editing.id)} availableLoans={state.loans || []} isNew={!state.properties.some((p) => p.id === editing.id)} focusField={editingField} onSave={saveProperty} onClose={closeEditor} onDelete={removeProperty} />}
