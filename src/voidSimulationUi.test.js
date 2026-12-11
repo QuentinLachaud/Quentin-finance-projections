@@ -33,8 +33,8 @@ describe('BTL sidebar simulated-void switch integration', () => {
   })
 
   it('labels all three cashflow cards when every included BTL is void', () => {
-    expect(app).toContain('allVoid={portfolio.allPropertiesSimulatedVoid}')
-    expect(app).toContain('allVoid={focusedPortfolio.allPropertiesSimulatedVoid}')
+    expect(app).toContain('allVoid={modelPortfolio.allPropertiesSimulatedVoid}')
+    expect(app).toContain('allVoid={modelFocusedPortfolio.allPropertiesSimulatedVoid}')
     expect(app).toContain("allVoid ? 'All included BTLs are void · no rental income' : copy.note")
     expect(app).toContain('allVoid && <small className="overview-all-void-note">All BTLs void</small>')
     expect(app).toContain('No further estimated void loss is deducted.')
@@ -45,7 +45,10 @@ describe('BTL sidebar simulated-void switch integration', () => {
     expect(app).toContain('calculateMultiCompanyPortfolio(propertiesWithLoans, state.companies, state.settings)')
     expect(app).toContain('calculatePortfolio(propertiesWithLoans, state.settings)')
     expect(app).toContain('calculatePortfolio(focusedProperties, effectiveSettings)')
-    expect(app).toContain('<ProjectionExplorer properties={focusedProperties} settings={effectiveSettings} portfolio={focusedPortfolio}')
+    expect(app).toContain('<ProjectionExplorer properties={modelFocusedProperties} settings={effectiveSettings} portfolio={modelFocusedPortfolio}')
     expect(app).toContain('const companyPortfolio = calculatePortfolio(')
+    expect(app).toContain('applySimulatedVoids(modelProperties, simulatedVoidPropertyIds)')
+    expect(app).toContain('calculateMultiCompanyPortfolio(modelPropertiesWithLoans, state.companies, state.settings)')
+    expect(app).toContain('calculatePortfolio(modelFocusedProperties, effectiveSettings)')
   })
 })
