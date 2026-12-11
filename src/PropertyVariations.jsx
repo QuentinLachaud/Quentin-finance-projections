@@ -21,7 +21,7 @@ export function VariationMenu({ property, selected, onSelect, onAdd, onEdit, onR
       <button type="button" className={'variation-option ' + (!current ? 'chosen' : '')} onClick={() => onSelect('')} aria-pressed={!current}><span>Original</span>{!current && <Check size={14}/>}</button>
       {variants.map(v => <div className="variation-option-row" key={v.id}>
         <button type="button" className={'variation-option ' + (current?.id === v.id ? 'chosen' : '')} onClick={() => onSelect(v.id)} aria-pressed={current?.id === v.id}>
-          <span><b>{v.name}</b><small>{currency(v.fields?.rent)} /mo · {currency((v.loans || []).reduce((sum, l) => sum + effectiveLoanAmount(l), 0))} debt</small></span>{current?.id === v.id && <Check size={14}/>}
+          <span><b>{v.name}</b><small>{currency(v.fields?.rent)} /mo · {currency((Array.isArray(v.loans) ? v.loans.filter(Boolean) : []).reduce((sum, l) => sum + effectiveLoanAmount(l), 0))} debt</small></span>{current?.id === v.id && <Check size={14}/>}
         </button>
         <button type="button" className="variation-icon" title="Edit variation" aria-label={'Edit ' + v.name} onClick={() => onEdit(v)}><Pencil size={13}/></button>
         <button type="button" className="variation-icon" title="Create independent property" aria-label={'Promote ' + v.name} onClick={() => onPromote(v)}><Copy size={13}/></button>
@@ -34,7 +34,13 @@ export function VariationMenu({ property, selected, onSelect, onAdd, onEdit, onR
 
 export function VariationEditor({ property, properties, loans, initial, onSave, onClose }) {
   const dialog = useRef(null)
-  const [draft, setDraft] = useState(() => initial || newVariation(property, property, loans, 'Variation ' + (variationsFor(property).length + 1)))
+  const [draft, setDraft] = useState(() => {
+    if (initial) return initial
+    const used = new Set(variationsFor(property).map(v => v.name.toLowerCase()))
+    let index = 1
+    while (used.has('variation ' + index)) index++
+    return newVariation(property, property, loans, 'Variation ' + index)
+  })
   const [sourceId, setSourceId] = useState(property.id)
   const [error, setError] = useState('')
   useEffect(() => { const node = dialog.current; if (node?.showModal) node.showModal(); return () => { if (node?.open) node.close() } }, [])
