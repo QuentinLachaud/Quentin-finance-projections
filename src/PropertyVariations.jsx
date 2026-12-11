@@ -1,35 +1,95 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Copy, Pencil, Plus, Trash2, X } from 'lucide-react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Check, RefreshCw, Copy, Pencil, Plus, Trash2, X } from 'lucide-react'
 import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
 import { LoanEditor } from './LoansWorkspace.jsx'
 import { createBlankLoan, effectiveLoanAmount } from './loans.js'
 import { currency } from './calculations.js'
-import { VARIATION_FIELDS, variationsFor, newVariation, normalizeVariation } from './propertyVariations.js'
+import { VARIATION_FIELDS, variationsFor, newVariation, normalizeVariation, variationSourceKey, variationSourceGroups, cloneVariationSource } from './propertyVariations.js'
 import './propertyVariations.css'
+
+export function variationPopoverPosition(anchor, panel, viewport) {
+  const gap = 8, edge = 8
+  const right = anchor.right + gap
+  const left = right + panel.width <= viewport.width - edge ? right : anchor.left - gap - panel.width >= edge ? anchor.left - gap - panel.width : Math.max(edge, Math.min(anchor.left, viewport.width - panel.width - edge))
+  return { left, top: Math.max(edge, Math.min(anchor.top, viewport.height - panel.height - edge)) }
+}
 
 export function VariationMenu({ property, selected, onSelect, onAdd, onEdit, onRemove, onPromote }) {
   const [expanded, setExpanded] = useState(false)
+  const [position, setPosition] = useState(null)
+  const trigger = useRef(null)
+  const panel = useRef(null)
+  const id = useId()
   const variants = variationsFor(property)
   const current = variants.find(v => v.id === selected)
-  return <div className="variation-menu">
-    <button type="button" className="variation-trigger" onClick={() => setExpanded(v => !v)} aria-expanded={expanded} aria-label={property.name + ' variations'}>
-      {expanded ? <ChevronDown size={12}/> : <ChevronRight size={12}/>}
-      <span>{current?.name || 'Original'}{!current && variants.length > 0 ? ' · ' + variants.length : ''}</span>
-      {current && <span className="variation-dot" title="Hypothetical variant selected"/>}
+  const dismiss = (restoreFocus = false) => {
+    setExpanded(false)
+    setPosition(null)
+    if (restoreFocus) trigger.current?.focus()
+  }
+  useLayoutEffect(() => {
+    if (!expanded || !trigger.current || !panel.current) return
+    const place = () => {
+      const anchor = trigger.current?.getBoundingClientRect()
+      const box = panel.current?.getBoundingClientRect()
+      if (!anchor || !box) return
+      const sidebar = trigger.current.closest('.sidebar-body')?.getBoundingClientRect()
+      if (anchor.bottom <= 0 || anchor.top >= window.innerHeight || (sidebar && (anchor.bottom <= sidebar.top || anchor.top >= sidebar.bottom))) {
+        setExpanded(false); setPosition(null); return
+      }
+      setPosition(variationPopoverPosition(anchor, box, {width: window.innerWidth, height: window.innerHeight}))
+    }
+    place()
+    const outside = event => {
+      if (!panel.current?.contains(event.target) && !trigger.current?.contains(event.target)) {
+        setExpanded(false); setPosition(null)
+      }
+    }
+    const escape = event => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setExpanded(false); setPosition(null)
+      trigger.current?.focus()
+    }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside, true)
+    document.addEventListener('keydown', escape, true)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    panel.current.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true})
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside, true)
+      document.removeEventListener('keydown', escape, true)
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [expanded])
+  const select = value => { onSelect(value); dismiss(true) }
+  const action = fn => { dismiss(true); fn() }
+  return <>
+    <button ref={trigger} type="button" className={'variation-trigger' + (current ? ' has-selection' : '')} onClick={() => expanded ? dismiss(true) : setExpanded(true)} aria-expanded={expanded} aria-haspopup="dialog" aria-controls={expanded ? id : undefined} aria-label={property.name + ' variations · ' + (current?.name || 'Original')} title={current ? 'Selected variation: ' + current.name : 'Switch or add variation'}>
+      <RefreshCw size={16} strokeWidth={1.9} aria-hidden="true"/>
+      {current && <span className="variation-dot" aria-hidden="true"/>}
     </button>
-    {expanded && <div className="variation-options">
-      <button type="button" className={'variation-option ' + (!current ? 'chosen' : '')} onClick={() => onSelect('')} aria-pressed={!current}><span>Original</span>{!current && <Check size={14}/>}</button>
-      {variants.map(v => <div className="variation-option-row" key={v.id}>
-        <button type="button" className={'variation-option ' + (current?.id === v.id ? 'chosen' : '')} onClick={() => onSelect(v.id)} aria-pressed={current?.id === v.id}>
-          <span><b>{v.name}</b><small>{currency(v.fields?.rent)} /mo · {currency((Array.isArray(v.loans) ? v.loans.filter(Boolean) : []).reduce((sum, l) => sum + effectiveLoanAmount(l), 0))} debt</small></span>{current?.id === v.id && <Check size={14}/>}
-        </button>
-        <button type="button" className="variation-icon" title="Edit variation" aria-label={'Edit ' + v.name} onClick={() => onEdit(v)}><Pencil size={13}/></button>
-        <button type="button" className="variation-icon" title="Create independent property" aria-label={'Promote ' + v.name} onClick={() => onPromote(v)}><Copy size={13}/></button>
-        <button type="button" className="variation-icon" title="Delete variation" aria-label={'Delete ' + v.name} onClick={() => onRemove(v)}><Trash2 size={13}/></button>
-      </div>)}
-      <button type="button" className="variation-add" onClick={onAdd}><Plus size={14}/> Add variation</button>
-    </div>}
-  </div>
+    {expanded && createPortal(<div ref={panel} id={id} role="dialog" aria-label={property.name + ' variation selector'} className="variation-popover" style={position ? {...position, visibility:'visible'} : {left:0,top:0,visibility:'hidden'}}>
+      <header className="variation-popover-header"><div><strong>{property.name}</strong><small>Switch financial model</small></div><button type="button" className="variation-icon" onClick={() => dismiss(true)} aria-label="Close variation selector"><X size={16}/></button></header>
+      <div className="variation-options">
+        <button type="button" className={'variation-option ' + (!current ? 'chosen' : '')} onClick={() => select('')} aria-pressed={!current}><span><b>Original</b><small>Actual property</small></span>{!current && <Check size={16}/>}</button>
+        {variants.map(v => <div className={'variation-option-row ' + (current?.id === v.id ? 'chosen' : '')} key={v.id}>
+          <button type="button" className="variation-option" onClick={() => select(v.id)} aria-pressed={current?.id === v.id}>
+            <span><b>{v.name}</b><small>{currency(v.fields?.rent)} /mo · {currency((Array.isArray(v.loans) ? v.loans.filter(Boolean) : []).reduce((sum, l) => sum + effectiveLoanAmount(l), 0))} debt</small></span>{current?.id === v.id && <Check size={16}/>}
+          </button>
+          <button type="button" className="variation-icon" title="Edit variation" aria-label={'Edit ' + v.name} onClick={() => action(() => onEdit(v))}><Pencil size={14}/></button>
+          <button type="button" className="variation-icon" title="Create independent property" aria-label={'Promote ' + v.name} onClick={() => action(() => onPromote(v))}><Copy size={14}/></button>
+          <button type="button" className="variation-icon" title="Delete variation" aria-label={'Delete ' + v.name} onClick={() => action(() => onRemove(v))}><Trash2 size={14}/></button>
+        </div>)}
+      </div>
+      <button type="button" className="variation-add" onClick={() => action(onAdd)}><Plus size={16}/> Add variation</button>
+    </div>, document.body)}
+  </>
 }
 
 export function VariationEditor({ property, properties, loans, initial, onSave, onClose }) {
@@ -41,15 +101,14 @@ export function VariationEditor({ property, properties, loans, initial, onSave, 
     while (used.has('variation ' + index)) index++
     return newVariation(property, property, loans, 'Variation ' + index)
   })
-  const [sourceId, setSourceId] = useState(property.id)
+  const [sourceId, setSourceId] = useState(() => variationSourceKey(property.id))
+  const sourceGroups = variationSourceGroups(properties, property.id)
   const [error, setError] = useState('')
   useEffect(() => { const node = dialog.current; if (node?.showModal) node.showModal(); return () => { if (node?.open) node.close() } }, [])
   const close = () => { if (window.confirm('Discard unsaved variation changes?')) onClose() }
   const copySource = id => {
-    const source = properties.find(p => p.id === id)
-    if (!source) return
     try {
-      const next = newVariation(property, source, loans, draft.name)
+      const next = cloneVariationSource(property, properties, loans, id, draft.name)
       setDraft({ ...next, id: draft.id })
       setSourceId(id)
       setError('')
@@ -70,7 +129,7 @@ export function VariationEditor({ property, properties, loans, initial, onSave, 
       <header><div><small>WHAT-IF PROPERTY MODEL</small><h2>{initial ? 'Edit variation' : 'Add variation'} · {property.name}</h2><p>Financial assumptions only. Original property, loans and records stay unchanged.</p></div><button type="button" className="icon-button" aria-label="Close variation editor" onClick={close}><X size={20}/></button></header>
       <div className="variation-editor-body">
         <label className="variation-field"><span>Variation name</span><BrainDrainNumericInput value={draft.name} maxLength={80} required onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}/></label>
-        {!initial && <label className="variation-field"><span>Start from</span><select value={sourceId} onChange={e => copySource(e.target.value)}>{properties.map(p => <option key={p.id} value={p.id}>{p.name}{p.id === property.id ? ' (original)' : ''}</option>)}</select><small>Copy another BTL's financial inputs to consolidate existing alternatives. The source is not modified or removed.</small></label>}
+        {!initial && <label className="variation-field"><span>Start from</span><select value={sourceId} onChange={e => copySource(e.target.value)}>{sourceGroups.map(group => <optgroup key={group.id} label={group.label}>{group.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>)}</select><small>Clone any original BTL or saved variation. Only financial assumptions are copied; the source stays unchanged.</small></label>}
         <h3>Property assumptions</h3>
         <div className="variation-fields">{VARIATION_FIELDS.map(([key, label, optional]) => <label key={key} className="variation-field"><span>{label}</span><BrainDrainNumericInput type="number" min="0" step="any" value={draft.fields[key] ?? ''} placeholder={optional ? 'Automatic' : '0'} onChange={e => setDraft(d => ({ ...d, fields: { ...d.fields, [key]: e.target.value === '' && optional ? '' : Number(e.target.value) } }))}/></label>)}</div>
         <h3>Mortgage assumptions</h3>
