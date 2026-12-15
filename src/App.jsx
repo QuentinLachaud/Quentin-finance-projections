@@ -41,7 +41,7 @@ import OverviewPortfolioDashboard from './OverviewPortfolioDashboard.jsx'
 import { GroupedNavigation, AttentionCentre, OperationalDiary, PropertyHub, ScenarioPreview } from './PortfolioExperience.jsx'
 import { canAddProperty, normalizeEntitlement, showFreeSupport } from './billing.js'
 import { isSupabaseConfigured, supabase } from './supabase.js'
-import { formatPropertyAddress, formatRateComposition, includedPortfolioProperties, propertyOperatingCashflow, shouldSelectZeroInput, tenantsForIncludedProperties, visiblePropertyRows } from './portfolioFields.js'
+import { formatPropertyAddress, formatRateComposition, includedPortfolioProperties, propertyOperatingCashflow, shouldSelectZeroInput, tenantDirectoryScope, tenantsForIncludedProperties, visiblePropertyRows } from './portfolioFields.js'
 import { PROPERTY_EDITOR_CORE_KEYS, PROPERTY_EDITOR_OPTIONAL_SECTIONS, propertyFieldHasValue, propertyMetricSupported, propertySectionCompletion, supportedPropertyRows } from './propertyDisclosure.js'
 import { applyTenantToProperty, createTenant, importPropertyTenants, propertyVoidHistory, removeTenantsForProperty, stripPropertyDepositFields, syncPropertyTenant, tenantBelongsToProperty, tenantDepositDetails, tenantTenure } from './tenants.js'
 import { accentOptions, accentStorageKey, initialAccent, initialTheme, userAvatarUrl } from './preferences.js'
@@ -1418,13 +1418,11 @@ const tenantFields = [
   ['occupation', 'Occupation', 'text'], ['rentPaymentDay', 'Rent payment day', 'rent-day'], ['moveIn', 'Move-in date', 'date'], ['moveOut', 'Move-out date (optional)', 'date'], ['depositHeld', 'Deposit held', 'text'],
 ]
 
-function TenantsWorkspace({ tenants, properties, onSave, onRemove, selectionRequest = null }) {
+function TenantsWorkspace({ tenants, properties, onSave, onRemove }) {
   const [draft, setDraft] = useState(null)
   const startNew = () => setDraft(createTenant(properties[0]?.id || ''))
   const edit = (tenant) => setDraft({ ...tenant })
-  const visibleTenants = selectionRequest?.propertyId
-    ? tenants.filter((tenant) => String(tenant.propertyId) === selectionRequest.propertyId)
-    : tenants
+  const visibleTenants = tenants
   const currentTenants = visibleTenants.filter((tenant) => !tenantTenure(tenant).archived)
   const archivedTenants = visibleTenants.filter((tenant) => tenantTenure(tenant).archived)
   const exportTenantReport = (format) => {
@@ -2022,7 +2020,6 @@ function PortfolioApp({ user, accessToken, onReady }) {
   const focusedPortfolio = isCompanyAccount
     ? calculatePortfolio(focusedProperties, effectiveSettings)
     : portfolio
-  const includedTenants = tenantsForIncludedProperties(state.tenants, includedProperties)
   const focusedTenants = tenantsForIncludedProperties(state.tenants, focusedProperties)
   // Variations are isolated from legal and historical workspaces. One overlay per BTL.
   const modelProperties = variationModelProperties(state.properties, state.loans || [], variationSelections)
@@ -2519,6 +2516,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
   const lunaSelectionFor = (workspace) => lunaPropertySelection?.workspace === workspace
     ? lunaPropertySelection
     : null
+  const tenantDirectory = tenantDirectoryScope(state.properties, state.tenants, lunaSelectionFor('tenants')?.propertyId)
   const complianceProperties = lunaSelectionFor('compliance')
     ? includedCalculated.filter((property) => String(property.id) === lunaPropertySelection.propertyId)
     : includedCalculated
@@ -2545,7 +2543,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
                   key={label}
                   className={section === label ? 'active' : ''}
                   aria-current={section === label ? 'page' : undefined}
-                  onClick={() => { setSection(label); setMobileNavOpen(false) }}
+                  onClick={() => { if (label === 'Tenants') setLunaPropertySelection(null); setSection(label); setMobileNavOpen(false) }}
                 ><Icon size={18} />{prankWorkspaceLabel(label, prankMode)}</button>)}
               </React.Fragment>
             })}
@@ -3064,7 +3062,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
 
           {section === 'Loans' && <LoansWorkspace loans={state.loans || []} properties={calculated} onSave={saveLoan} onDelete={removeLoan} onReorder={reorderLoansForDisplay} selectionRequest={lunaSelectionFor('loans')} />}
 
-          {section === 'Tenants' && <TenantsWorkspace tenants={experienceEnabled && lunaSelectionFor('tenants') ? state.tenants.filter(t => String(t.propertyId) === lunaSelectionFor('tenants').propertyId) : includedTenants} properties={experienceEnabled && lunaSelectionFor('tenants') ? state.properties.filter(p => String(p.id) === lunaSelectionFor('tenants').propertyId) : includedProperties} onSave={saveTenant} onRemove={removeTenant} selectionRequest={lunaSelectionFor('tenants')} />}
+          {section === 'Tenants' && <TenantsWorkspace {...tenantDirectory} onSave={saveTenant} onRemove={removeTenant} />}
 
           {section === 'Contractors' && <ContractorsWorkspace contractors={state.contractors || []} contractorTags={state.contractorTags || []} properties={state.properties || []} documents={state.expenses || []} onSave={saveContractor} onDelete={removeContractor} onTagsChange={updateContractorTags} onOpenDocuments={(request) => { setDocumentCaptureRequest({ ...request, nonce: Date.now() }); setSection('Documents & Expenses') }} selectionRequest={lunaSelectionFor('contractors')} />}
 
