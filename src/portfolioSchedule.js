@@ -34,11 +34,12 @@ export function validScheduleEdit(key, value) {
     amount(value) != null && (key !== 'value' || Number(value) > 0)
 }
 
-export function buildPortfolioSchedule({ properties = [], loans = [], companies = [], companyId = null, reportingDate = new Date().toISOString().slice(0, 10), edits = new Map() } = {}) {
+export function buildPortfolioSchedule({ properties = [], loans = [], companies = [], companyId = null, reportingDate = new Date().toISOString().slice(0, 10), edits = new Map(), excludedIds = new Set() } = {}) {
   const company = companies.find(item => String(item.id) === String(companyId))
   // Inclusion toggles are scenario controls, not evidence a property was sold.
   const selected = companyId == null ? properties : properties.filter(property => String(property.companyId) === String(companyId))
-  const rows = selected.map(property => {
+  const included = selected.filter(property => !excludedIds.has(String(property.id)))
+  const rows = included.map(property => {
     const linked = loans.filter(loan => loan.propertyId != null && String(loan.propertyId) === String(property.id))
     const debt = linked.reduce((sum, loan) => sum + effectiveLoanAmount(loan), 0)
     const value = valuation(property.latestValuation)
@@ -68,7 +69,7 @@ export function buildPortfolioSchedule({ properties = [], loans = [], companies 
   const debt = total(rows, 'debt')
   return {
     reportingDate,
-    scope: companyId == null ? 'All recorded properties' : clean(company?.name) || 'Selected company',
+    scope: companyId == null ? (included.length < selected.length ? 'Selected properties' : 'All recorded properties') : (clean(company?.name) || 'Selected company') + (included.length < selected.length ? ' — Selected properties' : ''),
     rows,
     totals: { address: 'Total (' + rows.length + ')', value, debt, ltv: value > 0 && debt != null ? debt / value : null, rentMonthly: total(rows, 'rentMonthly'), lender: '', epc: '' },
   }
