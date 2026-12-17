@@ -1,9 +1,8 @@
 .portfolio-schedule-workspace{display:grid;gap:14px;min-width:0}
-.schedule-help{font-size:12px;color:var(--muted);margin:0}
 .portfolio-schedule-paper{width:min(100%,1120px);margin:0 auto;background:#fff;color:#262a30;box-shadow:0 12px 36px rgba(28,33,40,.12);padding:32px;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;min-width:0}
 .portfolio-schedule-paper header{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;border-bottom:1px solid #d8dce0;padding-bottom:12px;margin-bottom:14px}
 .portfolio-schedule-paper h2{font-size:27px;line-height:1.15;color:#183153;margin:0 0 8px}
-.portfolio-schedule-paper header p,.portfolio-schedule-paper header span,.portfolio-schedule-paper footer{font-size:12px;line-height:1.45;color:#59636e;margin:0}
+.portfolio-schedule-paper header p,.portfolio-schedule-paper header span{font-size:12px;line-height:1.45;color:#59636e;margin:0}
 .portfolio-schedule-table-scroll{overflow-x:auto;max-width:100%}
 .portfolio-schedule-paper table{border-collapse:collapse;width:100%;min-width:760px;font-size:12px;line-height:1.4;color:#262a30}
 .portfolio-schedule-paper th,.portfolio-schedule-paper td{text-align:left;padding:10px 8px;border-bottom:1px solid #e3e7eb;overflow-wrap:anywhere}
@@ -11,5 +10,4 @@
 .portfolio-schedule-paper td{vertical-align:top}
 .portfolio-schedule-paper .schedule-number{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .portfolio-schedule-paper tfoot{font-weight:700;background:#f3f5f7}
-.portfolio-schedule-paper footer{margin-top:18px;font-size:11px}
 @media(max-width:760px){.portfolio-schedule-paper{padding:18px}.portfolio-schedule-paper h2{font-size:23px}}

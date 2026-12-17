@@ -1,4 +1,4 @@
-import { scheduleCells, scheduleColumns, scheduleNote } from './portfolioSchedule.js'
+import { scheduleCells, scheduleColumns } from './portfolioSchedule.js'
 
 // Use the same allowlisted table as the on-screen preview. Wrap cells,
 // repeat headings and paginate; never truncate addresses or omit properties.
@@ -67,7 +67,6 @@ export async function buildPortfolioSchedulePdf(schedule) {
   for (let page = 1; page <= pages; page++) {
     doc.setPage(page)
     doc.setTextColor(90, 98, 106)
-    doc.text(doc.splitTextToSize(scheduleNote, right - margin - 25), margin, 193)
     doc.text('Page ' + page + ' of ' + pages, right, 193, { align: 'right' })
   }
   return doc

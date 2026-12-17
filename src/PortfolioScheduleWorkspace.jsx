@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Download } from 'lucide-react'
-import { buildPortfolioSchedule, scheduleCells, scheduleColumns, scheduleNote } from './portfolioSchedule.js'
+import { buildPortfolioSchedule, scheduleCells, scheduleColumns } from './portfolioSchedule.js'
 import { exportPortfolioSchedulePdf } from './portfolioSchedulePdf.js'
 import './portfolioSchedule.css'
 
@@ -24,7 +24,6 @@ export default function PortfolioScheduleWorkspace({ properties, loans, companie
       <button type="button" className="primary-button" disabled={exporting || !schedule.rows.length} onClick={exportPdf}><Download size={16} />{exporting ? 'Exporting…' : 'Export PDF'}</button>
     </div>
     {error && <p role="alert">{error}</p>}
-    <p className="schedule-help">Broker-facing schedule using original records, independent of scenario and inclusion toggles. Review before sharing.</p>
     <article className="portfolio-schedule-paper" aria-label="Portfolio Schedule preview">
       <header><div><h2>Portfolio Schedule</h2><p>{schedule.scope} · Reporting date {schedule.reportingDate}</p></div><span>Private &amp; Confidential</span></header>
       <div className="portfolio-schedule-table-scroll" role="region" aria-label="Property schedule table" tabIndex={0}>
@@ -32,7 +31,6 @@ export default function PortfolioScheduleWorkspace({ properties, loans, companie
         <tbody>{schedule.rows.map((row, index) => <tr key={index}>{cells(row)}</tr>)}{!schedule.rows.length && <tr><td colSpan={scheduleColumns.length}>No properties to report.</td></tr>}</tbody>
         {!!schedule.rows.length && <tfoot><tr>{cells(schedule.totals)}</tr></tfoot>}</table>
       </div>
-      <footer>{scheduleNote}</footer>
     </article>
   </div>
 }

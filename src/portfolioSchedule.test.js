@@ -3,7 +3,7 @@ import { buildPortfolioSchedule, scheduleCells, scheduleColumns } from './portfo
 import { buildPortfolioSchedulePdf } from './portfolioSchedulePdf.js'
 
 const properties = [
-  { id: 'a', companyId: 'one', name: 'BTL1', flatNumber: '2/1', address: 'High Street', postcode: 'G1 1AA', latestValuation: 200000, rent: 1000, garageRent: 50, epc: 'b', active: false, tenantName: 'SECRET_TENANT', extraction: 'SECRET_EXTRACTION' },
+  { id: 'a', companyId: 'one', name: 'BTL1', flatNumber: '2/1', address: 'High Street', postcode: 'G1 1AA', latestValuation: 200000, rent: 1000, garageRent: 50, epc: 'B', active: false, tenantName: 'SECRET_TENANT', extraction: 'SECRET_EXTRACTION' },
   { id: 'b', companyId: 'two', name: 'BTL2', address: 'Second Street', latestValuation: 100000, rent: 800, epc: 'C' },
 ]
 const loans = [
@@ -28,6 +28,16 @@ describe('broker portfolio schedule', () => {
     expect(schedule.totals).toMatchObject({ value: null, ltv: null, rentMonthly: null })
     expect(scheduleCells(schedule.rows[1])).toContain('Not recorded')
     expect(JSON.stringify(schedule)).not.toContain('Second Street')
+  })
+  it('uses the exact recorded Property Specs EPC even when a score or qualifier is present', async () => {
+    const specs = ['B (82)', 'C - 74', '  D  ', 'b', '', null]
+    const schedule = buildPortfolioSchedule({ properties: specs.map((epc, i) => ({ id: String(i), name: 'Property ' + i, epc })) })
+    expect(schedule.rows.map(row => row.epc)).toEqual(['B (82)', 'C - 74', 'D', 'b', 'Not recorded', 'Not recorded'])
+    expect(schedule.rows.map(row => scheduleCells(row).at(-1))).toEqual(schedule.rows.map(row => row.epc))
+    const output = (await buildPortfolioSchedulePdf(schedule)).output()
+    expect(output).toContain('C - 74')
+    expect(output).not.toContain('Latest recorded figures')
+    expect(output).not.toContain('no linked mortgage')
   })
   it('exports every row, repeats headers across pages and excludes private fields', async () => {
     const many = Array.from({ length: 45 }, (_, i) => ({ ...properties[0], id: String(i), name: 'Property ' + i }))

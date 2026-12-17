@@ -9,7 +9,8 @@ const valuation = value => amount(value) > 0 ? amount(value) : null
 const total = (rows, key) => rows.length && rows.every(row => row[key] != null) ? rows.reduce((sum, row) => sum + row[key], 0) : null
 const money = value => value == null ? 'Not recorded' : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }).format(value)
 const percent = value => value == null ? 'Not recorded' : (value * 100).toFixed(1) + '%'
-const epc = value => /^[A-G]$/i.test(clean(value)) ? clean(value).toUpperCase() : 'Not recorded'
+// Property Specs stores EPC as free text; preserve the recorded rating, including score/qualifiers.
+const epc = value => clean(value) || 'Not recorded'
 
 export const scheduleColumns = [
   { key: 'name', label: 'Property', width: 25 },
@@ -21,7 +22,6 @@ export const scheduleColumns = [
   { key: 'lender', label: 'Lender', width: 36 },
   { key: 'epc', label: 'EPC', width: 14 },
 ]
-export const scheduleNote = 'Latest recorded figures. Rent is the recorded monthly rent including any garage rent. Not recorded indicates missing information; no linked mortgage is shown as £0.'
 
 export function buildPortfolioSchedule({ properties = [], loans = [], companies = [], companyId = null, reportingDate = new Date().toISOString().slice(0, 10) } = {}) {
   const company = companies.find(item => String(item.id) === String(companyId))
