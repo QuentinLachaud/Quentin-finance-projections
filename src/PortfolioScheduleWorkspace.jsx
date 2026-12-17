@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Download, Pencil, Check, RotateCcw } from 'lucide-react'
 import { buildPortfolioSchedule, scheduleCells, scheduleColumns, scheduleEditableKeys, validScheduleEdit } from './portfolioSchedule.js'
 import { exportPortfolioSchedulePdf } from './portfolioSchedulePdf.js'
+import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
 import './portfolioSchedule.css'
 
 export default function PortfolioScheduleWorkspace({ properties, loans, companies = [] }) {
@@ -34,7 +35,7 @@ export default function PortfolioScheduleWorkspace({ properties, loans, companie
     const raw = edits.get(row.propertyId)?.[key] ?? original.rows[index]?.[key] ?? ''
     const valid = validScheduleEdit(key, raw)
     return <td key={key} className={column.numeric ? 'schedule-number' : ''}>{editable
-      ? <input type="text" className={'schedule-edit-input' + (column.numeric ? ' schedule-edit-number' : '')}
+      ? <BrainDrainNumericInput type="text" className={'schedule-edit-input' + (column.numeric ? ' schedule-edit-number' : '')}
           inputMode={column.numeric ? 'decimal' : undefined}
           aria-label={column.label + ' for property ' + (index + 1)}
           aria-invalid={!valid}
