@@ -11,3 +11,15 @@
 .portfolio-schedule-paper .schedule-number{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .portfolio-schedule-paper tfoot{font-weight:700;background:#f3f5f7}
 @media(max-width:760px){.portfolio-schedule-paper{padding:18px}.portfolio-schedule-paper h2{font-size:23px}}
+
+.schedule-edit-hint,.schedule-edit-error{font-size:12px;margin:0}.schedule-edit-hint{color:var(--muted)}.schedule-edit-error{color:#b42318}
+.portfolio-schedule-paper .schedule-editing{min-width:940px;table-layout:fixed}
+.portfolio-schedule-paper .schedule-editing th:nth-child(1){width:27%}
+.portfolio-schedule-paper .schedule-editing th:nth-child(5){width:13%}
+.portfolio-schedule-paper .schedule-editing th:nth-child(6){width:17%}
+.portfolio-schedule-paper .schedule-editing th:nth-child(7){width:9%}
+.portfolio-schedule-paper .schedule-editing th:nth-child(4){width:8%}
+.portfolio-schedule-paper .schedule-edit-input{box-sizing:border-box;width:100%;min-width:0;min-height:36px;padding:6px 8px;border:1px solid #bdc8d3;border-radius:5px;background:#fff;color:#262a30;font:inherit;opacity:1}
+.portfolio-schedule-paper .schedule-edit-input:focus{outline:2px solid #3769a1;outline-offset:1px}
+.portfolio-schedule-paper .schedule-edit-input[aria-invalid="true"]{border-color:#b42318;outline:1px solid #b42318}
+.portfolio-schedule-paper .schedule-edit-number{text-align:right;font-variant-numeric:tabular-nums}
