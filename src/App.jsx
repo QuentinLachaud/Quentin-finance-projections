@@ -24,6 +24,7 @@ import BrandLoadingScreen from './BrandLoadingScreen.jsx'
 import PortfolioCrashBoundary from './PortfolioCrashBoundary.jsx'
 import BankWorkspace from './BankWorkspace.jsx'
 import CompanyFinancialSummaryWorkspace from './CompanyFinancialSummaryWorkspace.jsx'
+import PortfolioScheduleWorkspace from './PortfolioScheduleWorkspace.jsx'
 import './companyFinancialSummary.css'
 import BillingWorkspace, { billingRequest } from './BillingWorkspace.jsx'
 import ExpensesWorkspace from './ExpensesWorkspace.jsx'
@@ -181,6 +182,7 @@ const workspaceNavigation = [
   ['Acquisition Simulator', 'Acquisition', MapPin, 'PLANNING'],
   ['Remortgage Simulator', 'Remortgage', RefreshCw, 'PLANNING'],
   ['Compliance', 'Compliance', ShieldCheck, 'PLANNING'],
+  ['Portfolio Schedule', 'Schedule', FileText, 'PORTFOLIO'],
   ['Company Financial Summary', 'Summary', FileText, 'COMPANY'],
   ['Companies House', 'Companies', Landmark, 'COMPANY'],
   ['IDs & Credentials', 'Credentials', KeyRound, 'COMPANY'],
@@ -264,6 +266,11 @@ const sectionMeta = {
   Compliance: {
     eyebrow: 'KEY DATES',
     title: 'Compliance',
+    description: '',
+  },
+  'Portfolio Schedule': {
+    eyebrow: 'PORTFOLIO REPORTING',
+    title: 'Portfolio Schedule',
     description: '',
   },
   'Company Financial Summary': {
@@ -3024,6 +3031,8 @@ function PortfolioApp({ user, accessToken, onReady }) {
           {section === 'Contractors' && <ContractorsWorkspace contractors={state.contractors || []} contractorTags={state.contractorTags || []} properties={state.properties || []} documents={state.expenses || []} onSave={saveContractor} onDelete={removeContractor} onTagsChange={updateContractorTags} onOpenDocuments={(request) => { setDocumentCaptureRequest({ ...request, nonce: Date.now() }); setSection('Documents & Expenses') }} selectionRequest={lunaSelectionFor('contractors')} />}
 
           {section === 'Plan & billing' && <><BillingWorkspace entitlement={effectiveEntitlement} onRefresh={refreshEntitlement} />{billingError && <p className="billing-message error billing-load-error">{billingError}</p>}</>}
+
+          {section === 'Portfolio Schedule' && <PortfolioScheduleWorkspace properties={state.properties || []} loans={state.loans || []} companies={isCompanyAccount ? state.companies : []} />}
 
           {section === 'Company Financial Summary' && <CompanyFinancialSummaryWorkspace key={activeCompany.id} bankTransactionsScoped={state.companies.length === 1} user={user} properties={focusedProperties} loans={state.loans || []} tenants={focusedTenants} settings={effectiveSettings} />}
 
