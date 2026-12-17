@@ -1,7 +1,7 @@
 // Deliberately allowlist only the broker-facing fields. No model variations,
 // scenario voids, banking, tenant identifiers, loan account numbers or settings.
 import { effectiveLoanAmount } from './loans.js'
-import { formatPropertyAddress } from './portfolioFields.js'
+import { formatPropertyAddress, reportPropertyScope } from './portfolioFields.js'
 
 const clean = value => String(value ?? '').trim()
 const amount = value => value == null || clean(value) === '' || !Number.isFinite(Number(value)) || Number(value) < 0 ? null : Number(value)
@@ -36,9 +36,9 @@ export function validScheduleEdit(key, value) {
 
 export function buildPortfolioSchedule({ properties = [], loans = [], companies = [], companyId = null, reportingDate = new Date().toISOString().slice(0, 10), edits = new Map(), excludedIds = new Set() } = {}) {
   const company = companies.find(item => String(item.id) === String(companyId))
-  // Inclusion toggles are scenario controls, not evidence a property was sold.
-  const selected = companyId == null ? properties : properties.filter(property => String(property.companyId) === String(companyId))
-  const included = selected.filter(property => !excludedIds.has(String(property.id)))
+  const selected = reportPropertyScope(properties, companies, companyId)
+  const included = selected.properties.filter(property => !excludedIds.has(String(property.id)))
+  const partial = included.length < selected.total
   const rows = included.map(property => {
     const linked = loans.filter(loan => loan.propertyId != null && String(loan.propertyId) === String(property.id))
     const debt = linked.reduce((sum, loan) => sum + effectiveLoanAmount(loan), 0)
@@ -69,7 +69,7 @@ export function buildPortfolioSchedule({ properties = [], loans = [], companies 
   const debt = total(rows, 'debt')
   return {
     reportingDate,
-    scope: companyId == null ? (included.length < selected.length ? 'Selected properties' : 'All recorded properties') : (clean(company?.name) || 'Selected company') + (included.length < selected.length ? ' — Selected properties' : ''),
+    scope: companyId == null ? (partial ? 'Selected properties' : 'All recorded properties') : (clean(company?.name) || 'Selected company') + (partial ? ' — Selected properties' : ''),
     rows,
     totals: { address: 'Total (' + rows.length + ')', value, debt, ltv: value > 0 && debt != null ? debt / value : null, rentMonthly: total(rows, 'rentMonthly'), lender: '', epc: '' },
   }

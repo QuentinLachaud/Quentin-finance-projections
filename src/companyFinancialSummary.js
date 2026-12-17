@@ -149,3 +149,22 @@ export function buildCompanyFinancialSnapshot({ company, properties = [], loans 
     warnings,
   })
 }
+
+// Partial property reports cannot attribute account-wide bank actuals or cash
+// reserves reliably. Keep the underlying financial calculation unchanged.
+export function buildScopedCompanyFinancialSnapshot({ partialScope = false, bankTransactionsScoped = true, ...inputs }) {
+  const snapshot = buildCompanyFinancialSnapshot({
+    ...inputs,
+    transactions: partialScope || !bankTransactionsScoped ? [] : inputs.transactions,
+    settings: partialScope ? { ...inputs.settings, cashHeld: undefined } : inputs.settings,
+  })
+  if (!partialScope) return snapshot
+  return Object.freeze({
+    ...snapshot,
+    partialScope: true,
+    warnings: [
+      'Selected properties only; company-wide actuals and cash reserves unavailable. Company overhead retained.',
+      ...snapshot.warnings.filter(warning => !warning.startsWith('No reconciled banking transactions')),
+    ],
+  })
+}

@@ -42,7 +42,7 @@ import OverviewPortfolioDashboard from './OverviewPortfolioDashboard.jsx'
 import { GroupedNavigation, AttentionCentre, OperationalDiary, PropertyHub, ScenarioPreview } from './PortfolioExperience.jsx'
 import { canAddProperty, normalizeEntitlement, showFreeSupport } from './billing.js'
 import { isSupabaseConfigured, supabase } from './supabase.js'
-import { formatPropertyAddress, formatRateComposition, includedPortfolioProperties, propertyOperatingCashflow, shouldSelectZeroInput, tenantDirectoryScope, tenantsForIncludedProperties, visiblePropertyRows } from './portfolioFields.js'
+import { formatPropertyAddress, formatRateComposition, includedPortfolioProperties, reportPropertyScope, propertyOperatingCashflow, shouldSelectZeroInput, tenantDirectoryScope, tenantsForIncludedProperties, visiblePropertyRows } from './portfolioFields.js'
 import { PROPERTY_EDITOR_CORE_KEYS, PROPERTY_EDITOR_OPTIONAL_SECTIONS, propertyFieldHasValue, propertyMetricSupported, propertySectionCompletion, supportedPropertyRows } from './propertyDisclosure.js'
 import { applyTenantToProperty, createTenant, importPropertyTenants, propertyVoidHistory, removeTenantsForProperty, stripPropertyDepositFields, syncPropertyTenant, tenantBelongsToProperty, tenantDepositDetails, tenantTenure } from './tenants.js'
 import { accentOptions, accentStorageKey, initialAccent, initialTheme, userAvatarUrl } from './preferences.js'
@@ -1985,6 +1985,8 @@ function PortfolioApp({ user, accessToken, onReady }) {
     ? calculatePortfolio(focusedProperties, effectiveSettings)
     : portfolio
   const focusedTenants = tenantsForIncludedProperties(state.tenants, focusedProperties)
+  const summaryScope = reportPropertyScope(state.properties, isCompanyAccount ? state.companies : [], isCompanyAccount ? activeCompany.id : null)
+  const summaryTenants = tenantsForIncludedProperties(state.tenants, summaryScope.properties)
   // Variations are isolated from legal and historical workspaces. One overlay per BTL.
   const modelProperties = variationModelProperties(state.properties, state.loans || [], variationSelections)
   const modelPropertiesWithLoans = applySimulatedVoids(modelProperties, simulatedVoidPropertyIds)
@@ -3034,7 +3036,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
 
           {section === 'Portfolio Schedule' && <PortfolioScheduleWorkspace properties={state.properties || []} loans={state.loans || []} companies={isCompanyAccount ? state.companies : []} />}
 
-          {section === 'Company Financial Summary' && <CompanyFinancialSummaryWorkspace key={activeCompany.id} bankTransactionsScoped={state.companies.length === 1} user={user} properties={focusedProperties} loans={state.loans || []} tenants={focusedTenants} settings={effectiveSettings} />}
+          {section === 'Company Financial Summary' && <CompanyFinancialSummaryWorkspace key={activeCompany.id} bankTransactionsScoped={state.companies.length === 1} partialScope={summaryScope.partial} user={user} properties={summaryScope.properties} loans={state.loans || []} tenants={summaryTenants} settings={effectiveSettings} />}
 
           {section === 'Banking' && <>
             {isCompanyAccount && state.companies.length > 1 && <p className="panel company-bank-warning">Bank connections are account-wide. Accounts are not assigned to companies yet, so automatic bank cash updates are disabled to avoid mixing legal entities.</p>}
