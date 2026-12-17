@@ -13,17 +13,28 @@ const percent = value => value == null ? 'Not recorded' : (value * 100).toFixed(
 const epc = value => clean(value) || 'Not recorded'
 
 export const scheduleColumns = [
-  { key: 'name', label: 'Property', width: 25 },
-  { key: 'address', label: 'Address', width: 68 },
+  { key: 'address', label: 'Address', width: 85 },
   { key: 'value', label: 'Latest valuation', width: 35, numeric: true },
   { key: 'debt', label: 'Mortgage balance', width: 35, numeric: true },
   { key: 'ltv', label: 'LTV', width: 24, numeric: true },
   { key: 'rentMonthly', label: 'Rent / month', width: 32, numeric: true },
-  { key: 'lender', label: 'Lender', width: 36 },
-  { key: 'epc', label: 'EPC', width: 14 },
+  { key: 'lender', label: 'Lender', width: 43 },
+  { key: 'epc', label: 'EPC', width: 15 },
 ]
 
-export function buildPortfolioSchedule({ properties = [], loans = [], companies = [], companyId = null, reportingDate = new Date().toISOString().slice(0, 10) } = {}) {
+export const scheduleEditableKeys = ['address', 'value', 'debt', 'rentMonthly', 'lender', 'epc']
+const numericKeys = ['value', 'debt', 'rentMonthly']
+
+// Report-only edits are keyed by property ID and never mutate account records.
+// A blank numeric field means unknown, not zero. LTV is derived from the same
+// displayed balances, never independently overridden.
+export function validScheduleEdit(key, value) {
+  if (!numericKeys.includes(key) || clean(value) === '') return true
+  return /^\d+(?:\.\d{0,2})?$|^\.\d{1,2}$/.test(clean(value)) &&
+    amount(value) != null && (key !== 'value' || Number(value) > 0)
+}
+
+export function buildPortfolioSchedule({ properties = [], loans = [], companies = [], companyId = null, reportingDate = new Date().toISOString().slice(0, 10), edits = new Map() } = {}) {
   const company = companies.find(item => String(item.id) === String(companyId))
   // Inclusion toggles are scenario controls, not evidence a property was sold.
   const selected = companyId == null ? properties : properties.filter(property => String(property.companyId) === String(companyId))
@@ -34,14 +45,24 @@ export function buildPortfolioSchedule({ properties = [], loans = [], companies 
     const baseRent = amount(property.rent)
     const garageRent = amount(property.garageRent)
     const lenders = [...new Set(linked.map(loan => clean(loan.lender) || 'Not recorded'))]
-    return {
-      name: clean(property.name) || 'Property',
+    const row = {
+      propertyId: String(property.id),
       address: formatPropertyAddress(property.flatNumber, property.address, property.postcode) || 'Not recorded',
       value, debt, ltv: value == null ? null : debt / value,
       rentMonthly: baseRent == null ? null : baseRent + (garageRent ?? 0),
       lender: lenders.join(' / ') || 'None recorded',
       epc: epc(property.epc),
     }
+    const overrides = edits.get(row.propertyId) || {}
+    for (const key of scheduleEditableKeys) {
+      if (!Object.prototype.hasOwnProperty.call(overrides, key)) continue
+      const input = overrides[key]
+      row[key] = numericKeys.includes(key)
+        ? (validScheduleEdit(key, input) ? (key === 'value' ? valuation(input) : amount(input)) : null)
+        : clean(input) || 'Not recorded'
+    }
+    row.ltv = row.value > 0 && row.debt != null ? row.debt / row.value : null
+    return row
   })
   const value = total(rows, 'value')
   const debt = total(rows, 'debt')
@@ -49,7 +70,7 @@ export function buildPortfolioSchedule({ properties = [], loans = [], companies 
     reportingDate,
     scope: companyId == null ? 'All recorded properties' : clean(company?.name) || 'Selected company',
     rows,
-    totals: { name: 'Total (' + rows.length + ')', address: '', value, debt, ltv: value > 0 && debt != null ? debt / value : null, rentMonthly: total(rows, 'rentMonthly'), lender: '', epc: '' },
+    totals: { address: 'Total (' + rows.length + ')', value, debt, ltv: value > 0 && debt != null ? debt / value : null, rentMonthly: total(rows, 'rentMonthly'), lender: '', epc: '' },
   }
 }
 
