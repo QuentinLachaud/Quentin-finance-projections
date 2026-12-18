@@ -51,12 +51,14 @@ export function ScenarioConfirmation({ kind, name, onCancel, onConfirm }) {
     const node = dialog.current
     const previous = document.activeElement
     if (!node.open) node.showModal()
+    // Capture the opener before moving focus; React autoFocus can run before this effect.
+    node.querySelector('button')?.focus({preventScroll:true})
     return () => { if(node.open) node.close(); previous?.focus?.({preventScroll:true}) }
   }, [])
   const remove = kind === 'remove'
   return <dialog className="premium-confirm-dialog" ref={dialog} aria-labelledby={id+'-title'} aria-describedby={id+'-description'} onCancel={event=>{event.preventDefault();onCancel()}}>
     <h2 id={id+'-title'}>{remove?'Remove saved scenario?':'Replace saved scenario?'}</h2>
     <p id={id+'-description'}>{remove?'Remove “'+name+'” from this device? Your live portfolio is unchanged.':'Replace the saved adjustments for “'+name+'”? Your live portfolio is unchanged.'}</p>
-    <div className="premium-confirm-actions"><button type="button" className="secondary-button" autoFocus onClick={onCancel}>Cancel</button><button type="button" className={remove?'danger-button':'primary-button'} onClick={onConfirm}>{remove?'Remove':'Replace'}</button></div>
+    <div className="premium-confirm-actions"><button type="button" className="secondary-button" onClick={onCancel}>Cancel</button><button type="button" className={remove?'danger-button':'primary-button'} onClick={onConfirm}>{remove?'Remove':'Replace'}</button></div>
   </dialog>
 }
