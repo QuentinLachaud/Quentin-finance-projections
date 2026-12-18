@@ -271,12 +271,27 @@ export const projectLoan = (loan, months = 0, rateShock = 0, events = []) => {
   }
 }
 
-export const projectPropertyLoans = (property, months = 0, rateShock = 0, events = []) => {
+// Opening balance of cash-flow month m is the balance after m-1 payments,
+// plus releases executed at that boundary (month zero means today).
+export const projectPropertyLoans = (property, months = 0, rateShock = 0, events = [], { openingPeriod = false } = {}) => {
   const original = Array.isArray(property.financeLoans) ? property.financeLoans : []
-  const elapsed = Math.max(0, Math.trunc(number(months)))
+  const month = Math.max(0, Math.trunc(number(months)))
+  const elapsed = openingPeriod ? Math.max(0, month - 1) : month
   const relevant = (Array.isArray(events) ? events : []).filter((event) =>
-    String(event.propertyId || '') === String(property.id) && number(event.month) < elapsed)
-  const projected = original.map((loan) => projectLoan(loan, elapsed, rateShock, relevant))
+    String(event.propertyId || '') === String(property.id) && number(event.month) < month)
+  const projected = original.map(loan => {
+    if (!openingPeriod) return projectLoan(loan, elapsed, rateShock, relevant)
+    // An event at boundary zero changes the starting balance. Later events
+    // execute after that many payments, before the next monthly payment.
+    let initial = loan
+    for (const event of relevant.filter(e => e.loanId === loan.id && Math.trunc(number(e.month)) === 0)) {
+      const balance = Math.max(0, effectiveLoanAmount(initial) + number(event.loanDelta))
+      initial = { ...initial, currentBalance: balance }
+      if (initial.qualifyingFinanceBalance !== '' && initial.qualifyingFinanceBalance != null) initial.qualifyingFinanceBalance = Math.max(0, Math.min(balance, number(initial.qualifyingFinanceBalance) + Math.min(0, number(event.loanDelta))))
+    }
+    const shifted = relevant.filter(e => number(e.month) > 0).map(e => ({ ...e, month: number(e.month) - 1 }))
+    return projectLoan(initial, elapsed, rateShock, shifted)
+  })
   const releases = relevant.filter((event) => !event.loanId && number(event.loanDelta) > 0)
   const extraLoans = releases.map((event, index) => {
     const releaseMonth = Math.max(0, Math.trunc(number(event.month)))
@@ -287,7 +302,7 @@ export const projectPropertyLoans = (property, months = 0, rateShock = 0, events
       termMonths: 300, fixedRateMonths: 0, fixedStartDate: '',
       feeMode: 'amount', feeValue: 0, addFeeToLoan: false,
     }
-    return projectLoan(loan, elapsed - releaseMonth - 1, rateShock)
+    return projectLoan(loan, elapsed - releaseMonth - (openingPeriod ? 0 : 1), rateShock)
   })
   const financeLoans = [...projected, ...extraLoans]
   return { ...applyLoansToProperty(property, financeLoans), financeLoans }

@@ -35,3 +35,20 @@ export const tenantsForIncludedProperties = (tenants = [], properties = []) => {
   const includedIds = new Set(includedPortfolioProperties(properties).map((property) => property.id))
   return tenants.filter((tenant) => includedIds.has(tenant.propertyId))
 }
+
+// The tenancy directory is operational account data, not a financial scenario.
+// Respect explicit property navigation without consulting inclusion toggles.
+export const tenantDirectoryScope = (properties = [], tenants = [], selectedPropertyId = null) => {
+  const selected = selectedPropertyId == null ? null : properties.find((property) => String(property.id) === String(selectedPropertyId))
+  const scopedProperties = selected ? [selected] : properties
+  const propertyIds = new Set(scopedProperties.map((property) => property.id))
+  return { properties: scopedProperties, tenants: tenants.filter((tenant) => propertyIds.has(tenant.propertyId)) }
+}
+
+// Reporting scope uses original records, not what-if variations or simulated voids.
+export function reportPropertyScope(properties = [], companies = [], companyId = null) {
+  const candidates = companyId == null ? properties : properties.filter(property => String(property.companyId) === String(companyId))
+  const included = candidates.filter(property => property.active === true &&
+    (!companies.length || companies.some(company => String(company.id) === String(property.companyId) && company.enabled !== false)))
+  return { properties: included, partial: included.length !== candidates.length, total: candidates.length }
+}

@@ -30,7 +30,7 @@ describe('property timeline integration', () => {
     expect(app).toContain('portfolioLoanChangeEvents(previousLoan, nextLoan, current, next)')
     expect(app).toContain('...intendedLoans.map((loan) => loan.id), ...removedLoanIds')
     expect(app).toContain('const commitPropertyTimelineField =')
-    expect(app).toContain("onPropertyCommit={commitPropertyTimelineField}")
+    expect(app).toContain('onPropertyCommit={(id, key, before, after) => { if (!modelFocusedCalculated.some(p => p.id === id && p.modelVariationName)) commitPropertyTimelineField(id, key, before, after) }}')
     expect(moneyInput).toContain('onCommit')
     expect(moneyInput).toContain('editStartValue.current')
   })

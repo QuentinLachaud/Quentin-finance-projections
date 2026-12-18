@@ -10,6 +10,8 @@ import { assumptions, createBlankProperty, COUNCIL_TAX_BANDS, DEFAULT_DEPOSIT_SC
 import { calculatePortfolio, calculateProperty, currency, percent, projectPortfolio, shortDate } from './calculations.js'
 import { applySimulatedVoids } from './voidSimulation.js'
 import './voidSimulation.css'
+import { VariationMenu, VariationEditor } from './PropertyVariations.jsx'
+import { variationModelProperties, variationsFor, saveVariation, removeVariation, promoteVariation } from './propertyVariations.js'
 import { calendarDate, dateInputValue } from './dateUtils.js'
 import { isOverdueComplianceDate } from './complianceDateStatus.js'
 import {
@@ -22,6 +24,7 @@ import BrandLoadingScreen from './BrandLoadingScreen.jsx'
 import PortfolioCrashBoundary from './PortfolioCrashBoundary.jsx'
 import BankWorkspace from './BankWorkspace.jsx'
 import CompanyFinancialSummaryWorkspace from './CompanyFinancialSummaryWorkspace.jsx'
+import PortfolioScheduleWorkspace from './PortfolioScheduleWorkspace.jsx'
 import './companyFinancialSummary.css'
 import BillingWorkspace, { billingRequest } from './BillingWorkspace.jsx'
 import ExpensesWorkspace from './ExpensesWorkspace.jsx'
@@ -36,9 +39,12 @@ import { formatOrdinalDay } from './rentSchedule.js'
 import RemortgageSimulator from './RemortgageSimulator.jsx'
 import AcquisitionSimulator from './AcquisitionSimulator.jsx'
 import OverviewPortfolioDashboard from './OverviewPortfolioDashboard.jsx'
+import { GroupedNavigation, AttentionCentre, OperationalDiary, PropertyHub, ScenarioPreview } from './PortfolioExperience.jsx'
+import { mobileWorkspace } from './portfolioExperience.js'
+import PlanningComparison from './PlanningComparison.jsx'
 import { canAddProperty, normalizeEntitlement, showFreeSupport } from './billing.js'
 import { isSupabaseConfigured, supabase } from './supabase.js'
-import { formatPropertyAddress, formatRateComposition, includedPortfolioProperties, propertyOperatingCashflow, shouldSelectZeroInput, tenantsForIncludedProperties, visiblePropertyRows } from './portfolioFields.js'
+import { formatPropertyAddress, formatRateComposition, includedPortfolioProperties, reportPropertyScope, propertyOperatingCashflow, shouldSelectZeroInput, tenantDirectoryScope, tenantsForIncludedProperties, visiblePropertyRows } from './portfolioFields.js'
 import { PROPERTY_EDITOR_CORE_KEYS, PROPERTY_EDITOR_OPTIONAL_SECTIONS, propertyFieldHasValue, propertyMetricSupported, propertySectionCompletion, supportedPropertyRows } from './propertyDisclosure.js'
 import { applyTenantToProperty, createTenant, importPropertyTenants, propertyVoidHistory, removeTenantsForProperty, stripPropertyDepositFields, syncPropertyTenant, tenantBelongsToProperty, tenantDepositDetails, tenantTenure } from './tenants.js'
 import { accentOptions, accentStorageKey, initialAccent, initialTheme, userAvatarUrl } from './preferences.js'
@@ -48,6 +54,8 @@ import { normalizeContractor, normalizeContractors, normalizeContractorTags } fr
 import { normalizePropertyTimelineEvents, normalizeTimelineEvent, portfolioLoanChangeEvents, propertyChangeEvents } from './propertyTimeline.js'
 import { normalizePerformanceEvents } from './performance.js'
 import MoneyPeriodInput from './MoneyPeriodInput.jsx'
+import ProjectionChart from './ProjectionChart.jsx'
+import './projectionChart.css'
 import { moneyEntryPeriodFor, normalizeMoneyEntryPreferences, setMoneyEntryPeriod } from './moneyPeriods.js'
 import { confirmPrivateIncome, privateIncomeIsKnown } from './accountMode.js'
 import { supportConfig } from './support.js'
@@ -176,6 +184,7 @@ const workspaceNavigation = [
   ['Acquisition Simulator', 'Acquisition', MapPin, 'PLANNING'],
   ['Remortgage Simulator', 'Remortgage', RefreshCw, 'PLANNING'],
   ['Compliance', 'Compliance', ShieldCheck, 'PLANNING'],
+  ['Portfolio Schedule', 'Schedule', FileText, 'PORTFOLIO'],
   ['Company Financial Summary', 'Summary', FileText, 'COMPANY'],
   ['Companies House', 'Companies', Landmark, 'COMPANY'],
   ['IDs & Credentials', 'Credentials', KeyRound, 'COMPANY'],
@@ -259,6 +268,11 @@ const sectionMeta = {
   Compliance: {
     eyebrow: 'KEY DATES',
     title: 'Compliance',
+    description: '',
+  },
+  'Portfolio Schedule': {
+    eyebrow: 'PORTFOLIO REPORTING',
+    title: 'Portfolio Schedule',
     description: '',
   },
   'Company Financial Summary': {
@@ -533,7 +547,7 @@ function OverviewPropertyActionMenu({ property, onEdit, onClone, onToggle }) {
   </span>
 }
 
-function OverviewPropertyRow({ property, onEdit, onClone, onToggle }) {
+function OverviewPropertyRow({ property, onEdit, onClone, onToggle, onOpen = onEdit }) {
   const [expanded, setExpanded] = useState(false)
   const subtitle = overviewPropertySubtitle(property)
 
@@ -578,7 +592,7 @@ function OverviewPropertyRow({ property, onEdit, onClone, onToggle }) {
           
         </div>
         <div className="overview-property-row-open-action">
-          <button type="button" onClick={() => onEdit(property.id)}>Open property <ArrowUpRight size={15} /></button>
+          <button type="button" onClick={() => onOpen(property.id)}>Open property <ArrowUpRight size={15} /></button>
         </div>
       </div>
     </div>
@@ -971,58 +985,9 @@ if (variant === 'overview') {
   </div>
 }
 
-function ProjectionChart({ points, metric, perFlat, count }) {
-  const width = 920, height = 300, pad = { left: 72, right: 24, top: 24, bottom: 42 }
-  const divisor = perFlat ? Math.max(1, count) : 1
-  const values = points.flatMap((point) => point.scenarios.map((scenario) => scenario[metric] / divisor))
-  const min = Math.min(0, ...values), max = Math.max(1, ...values), range = max - min || 1
-  const x = (index) => pad.left + (index / Math.max(1, points.length - 1)) * (width - pad.left - pad.right)
-  const y = (value) => pad.top + ((max - value) / range) * (height - pad.top - pad.bottom)
-  const pathFor = (scenarioIndex) => points.map((point, index) => `${index ? 'L' : 'M'} ${x(index).toFixed(1)} ${y(point.scenarios[scenarioIndex][metric] / divisor).toFixed(1)}`).join(' ')
-  const ticks = Array.from({ length: 5 }, (_, index) => min + (range * index / 4)).reverse()
-  const xTicks = points.filter((point) => point.month % 12 === 0)
-  return <div className="projection-chart-wrap"><svg className="projection-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Projection of cumulative ${metric}`}>{ticks.map((tick) => <g key={tick}><line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} className="grid-line" /><text x={pad.left - 12} y={y(tick) + 4} textAnchor="end">{currency(tick)}</text></g>)}{xTicks.map((point) => <text key={point.month} x={x(points.indexOf(point))} y={height - 13} textAnchor="middle">{point.month === 0 ? 'Now' : `${point.month / 12}y`}</text>)}{scenarioMeta.map((scenario, index) => <path key={scenario.name} d={pathFor(index)} fill="none" stroke={scenario.colour} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />)}{scenarioMeta.map((scenario, index) => { const end = points.at(-1).scenarios[index][metric] / divisor; return <circle key={scenario.name} cx={x(points.length - 1)} cy={y(end)} r="5" fill={scenario.colour} stroke="#fff" strokeWidth="2" /> })}</svg><div className="projection-legend">{scenarioMeta.map((scenario) => <span key={scenario.name}><i style={{ background: scenario.colour }} />{scenario.name}</span>)}</div></div>
+function MobileProjectionChart(props) {
+  return <ProjectionChart {...props} scenarios={scenarioMeta} />
 }
-
-
-function MobileProjectionChart({ points, metric, perFlat, count, scenarioIndex }) {
-  const width = 320
-  const height = 150
-  const pad = { left: 12, right: 12, top: 16, bottom: 25 }
-  const divisor = perFlat ? Math.max(1, count) : 1
-  const annual = points.filter((point) => point.month === 0 || point.month % 12 === 0)
-  const values = annual.map((point) => point.scenarios[scenarioIndex][metric] / divisor)
-  const min = Math.min(0, ...values)
-  const max = Math.max(1, ...values)
-  const range = max - min || 1
-  const x = (index) => pad.left + (index / Math.max(1, annual.length - 1)) * (width - pad.left - pad.right)
-  const y = (value) => pad.top + ((max - value) / range) * (height - pad.top - pad.bottom)
-  const path = annual.map((point, index) => {
-    const value = point.scenarios[scenarioIndex][metric] / divisor
-    return `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`
-  }).join(' ')
-  const latest = values.at(-1) || 0
-  const colour = scenarioMeta[scenarioIndex].colour
-
-  return <div className="projection-mobile-chart">
-    <div className="projection-mobile-chart-value">
-      <span>At horizon</span>
-      <strong className={latest >= 0 ? 'positive' : 'negative'}>{currency(latest)}</strong>
-    </div>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${scenarioMeta[scenarioIndex].name} projection trend`}>
-      <line x1={pad.left} x2={width - pad.right} y1={y(0)} y2={y(0)} className="zero-line" />
-      <path d={path} fill="none" stroke={colour} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-      {annual.map((point, index) => {
-        const value = point.scenarios[scenarioIndex][metric] / divisor
-        return <circle key={point.month} cx={x(index)} cy={y(value)} r={index === annual.length - 1 ? 4.5 : 3} fill={colour} />
-      })}
-      <text x={pad.left} y={height - 7}>Now</text>
-      <text x={width - pad.right} y={height - 7} textAnchor="end">{settingsLabelFromMonths(points.at(-1)?.month || 0)}</text>
-    </svg>
-  </div>
-}
-
-const settingsLabelFromMonths = (months) => months >= 12 ? `${Math.round(months / 12)}y` : `${months}m`
 
 function MobileProjectionSnapshots({ points, metric, perFlat, count, scenarioIndex }) {
   const divisor = perFlat ? Math.max(1, count) : 1
@@ -1071,9 +1036,10 @@ function ProjectionExplorer({ properties, settings, portfolio, onSettingChange }
   return <section className="panel projection-explorer">
     <header>
       <div>
-        <h2>Scenario accumulation over time</h2>
-        <p>Compare how cash and value build across the three operating scenarios.</p>
+        <h2>Scenario projections</h2>
+        <p>Compare cumulative cash and value over time.</p>
       </div>
+      <div className="projection-header-controls">
       <div className="projection-duration projection-rent-growth-toggle">
         <span>Rent growth</span>
         <button
@@ -1087,18 +1053,21 @@ function ProjectionExplorer({ properties, settings, portfolio, onSettingChange }
       </div>
       <div className="projection-duration">
         <span>Horizon</span>
-        <select value={settings.projectionMonths} onChange={(event) => onSettingChange('projectionMonths', Number(event.target.value))}>
+        <select aria-label="Projection horizon" value={settings.projectionMonths} onChange={(event) => onSettingChange('projectionMonths', Number(event.target.value))}>
           <option value={36}>3 years</option>
           <option value={60}>5 years</option>
           <option value={120}>10 years</option>
         </select>
       </div>
+      </div>
     </header>
 
     <div className="projection-toolbar">
-      <div className="segmented projection-metric-selector">
+      <div className="segmented projection-metric-selector" role="group" aria-label="Projection metric">
         {Object.entries(metricLabels).map(([key, label]) => <button
+          type="button"
           className={metric === key ? 'active' : ''}
+          aria-pressed={metric === key}
           key={key}
           onClick={() => setMetric(key)}
         >{label}</button>)}
@@ -1111,12 +1080,11 @@ function ProjectionExplorer({ properties, settings, portfolio, onSettingChange }
     </div>
 
     <div className="projection-desktop-view">
-      <ProjectionChart points={points} metric={metric} perFlat={perFlat} count={portfolio.count} />
-      <button className="projection-table-toggle" onClick={() => setTableOpen((open) => !open)}>
+      <ProjectionChart points={points} metric={metric} perFlat={perFlat} count={portfolio.count} scenarios={scenarioMeta} />
+      <button type="button" className="projection-table-toggle" aria-expanded={tableOpen} onClick={() => setTableOpen((open) => !open)}>
         {tableOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
         <span>
-          <b>{tableOpen ? 'Hide' : 'Expand'} projection table</b>
-          <small>Annual snapshots · {metricLabels[metric]}{perFlat ? ' per flat' : ''}</small>
+          <b>{tableOpen ? 'Hide annual breakdown' : 'Annual breakdown'}</b>
         </span>
       </button>
       {tableOpen && <div className="projection-table-wrap">
@@ -1134,7 +1102,7 @@ function ProjectionExplorer({ properties, settings, portfolio, onSettingChange }
               <th>{point.month / 12} year{point.month === 12 ? '' : 's'}<small>{shortDate(point.date)}</small></th>
               {point.scenarios.map((scenario, index) => <td key={index} style={{ '--scenario': scenarioMeta[index].colour }}>
                 <b>{currency(scenario[metric] / divisor)}</b>
-                <span className={scenario[metric] >= 0 ? 'positive' : 'negative'}>{scenario[metric] >= 0 ? 'Positive' : 'Negative'}</span>
+                
               </td>)}
             </tr>)}
           </tbody>
@@ -1148,6 +1116,7 @@ function ProjectionExplorer({ properties, settings, portfolio, onSettingChange }
           type="button"
           key={scenario.name}
           className={mobileScenario === index ? 'active' : ''}
+          aria-pressed={mobileScenario === index}
           style={{ '--scenario': scenario.colour }}
           onClick={() => setMobileScenario(index)}
         >
@@ -1275,6 +1244,7 @@ function CostsWorkspace({
     const preferenceKey = `property:${property.id}:${fieldKey}`
     return <MoneyPeriodInput
       ariaLabel={`${property.name || 'BTL'} ${fieldKey}`}
+      disabled={Boolean(property.modelVariationName)}
       monthlyValue={monthlyValue}
       period={moneyEntryPeriodFor(normalizedEntryPeriods, preferenceKey)}
       onMonthlyChange={onMonthlyChange}
@@ -1293,7 +1263,7 @@ function CostsWorkspace({
     </section>
 
     <section className="panel property-cost-panel">
-      <header><div><span className="kicker">PROPERTY CASH FLOWS</span><h2>Every property, line by line</h2><p>Income and monthly cost assumptions feed directly into all scenarios and projections.</p></div></header>
+      <header><div><span className="kicker">PROPERTY CASH FLOWS</span><h2>Every property, line by line</h2><p>Income and monthly cost assumptions feed directly into all scenarios and projections. {calculated.some(p => p.modelVariationName) && 'Selected variation inputs are read-only here; edit them in the sidebar. Other property inputs and company costs remain editable original records.'}</p></div></header>
       <div className="property-cost-grid">{calculated.map((property) => {
         const source = properties.find((item) => item.id === property.id)
         const voidsAutomatic = source.voidsOverride === '' || source.voidsOverride == null
@@ -1414,13 +1384,11 @@ const tenantFields = [
   ['occupation', 'Occupation', 'text'], ['rentPaymentDay', 'Rent payment day', 'rent-day'], ['moveIn', 'Move-in date', 'date'], ['moveOut', 'Move-out date (optional)', 'date'], ['depositHeld', 'Deposit held', 'text'],
 ]
 
-function TenantsWorkspace({ tenants, properties, onSave, onRemove, selectionRequest = null }) {
+function TenantsWorkspace({ tenants, properties, onSave, onRemove }) {
   const [draft, setDraft] = useState(null)
   const startNew = () => setDraft(createTenant(properties[0]?.id || ''))
   const edit = (tenant) => setDraft({ ...tenant })
-  const visibleTenants = selectionRequest?.propertyId
-    ? tenants.filter((tenant) => String(tenant.propertyId) === selectionRequest.propertyId)
-    : tenants
+  const visibleTenants = tenants
   const currentTenants = visibleTenants.filter((tenant) => !tenantTenure(tenant).archived)
   const archivedTenants = visibleTenants.filter((tenant) => tenantTenure(tenant).archived)
   const exportTenantReport = (format) => {
@@ -1697,6 +1665,8 @@ function PortfolioApp({ user, accessToken, onReady }) {
     const savedSection = window.localStorage.getItem(sectionStorageKey)
     return workspaceNavigation.some(([label]) => label === savedSection) ? savedSection : 'Overview'
   })
+  const [experienceEnabled, setExperienceEnabled] = useState(() => new URLSearchParams(window.location.search).get('classic') !== '1' && window.localStorage.getItem('btl-consolidated-ui:' + user.id) !== 'off')
+  const [scenarioPreviewOpen, setScenarioPreviewOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [advancedPropertyView, setAdvancedPropertyView] = useState(false)
   const [propertyWorkspaceView, setPropertyWorkspaceView] = useState('compare')
@@ -1709,6 +1679,8 @@ function PortfolioApp({ user, accessToken, onReady }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   // Session-only toggle: never replace contractual rents or persist a void scenario.
   const [simulatedVoidPropertyIds, setSimulatedVoidPropertyIds] = useState(() => new Set())
+  const [variationSelections, setVariationSelections] = useState({})
+  const [variationEditor, setVariationEditor] = useState(null)
   const [modelInputsPopupOpen, setModelInputsPopupOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(() => new URLSearchParams(window.location.search).get('notifications') === '1')
@@ -2015,8 +1987,25 @@ function PortfolioApp({ user, accessToken, onReady }) {
   const focusedPortfolio = isCompanyAccount
     ? calculatePortfolio(focusedProperties, effectiveSettings)
     : portfolio
-  const includedTenants = tenantsForIncludedProperties(state.tenants, includedProperties)
   const focusedTenants = tenantsForIncludedProperties(state.tenants, focusedProperties)
+  const summaryScope = reportPropertyScope(state.properties, isCompanyAccount ? state.companies : [], isCompanyAccount ? activeCompany.id : null)
+  const summaryTenants = tenantsForIncludedProperties(state.tenants, summaryScope.properties)
+  // Variations are isolated from legal and historical workspaces. One overlay per BTL.
+  const modelProperties = variationModelProperties(state.properties, state.loans || [], variationSelections)
+  const modelPropertiesWithLoans = applySimulatedVoids(modelProperties, simulatedVoidPropertyIds)
+  const selectedModels = modelProperties.filter(p => p.modelVariationName)
+  const invalidModels = modelProperties.filter(p => p.modelVariationError)
+  const modelPortfolio = selectedModels.length ? (isCompanyAccount ? calculateMultiCompanyPortfolio(modelPropertiesWithLoans, state.companies, state.settings) : calculatePortfolio(modelPropertiesWithLoans, state.settings)) : portfolio
+  const modelFocusedProperties = selectedModels.length ? (isCompanyAccount ? modelPropertiesWithLoans.filter(p => p.companyId === activeCompany.id && p.active === true) : includedPortfolioProperties(modelPropertiesWithLoans)) : focusedProperties
+  const modelFocusedPortfolio = selectedModels.length ? calculatePortfolio(modelFocusedProperties, effectiveSettings) : focusedPortfolio
+  const modelCalculated = selectedModels.length ? modelPropertiesWithLoans.map(property => {
+    const settings = isCompanyAccount ? companySettings(state.companies.find(c => c.id === property.companyId), state.settings) : state.settings
+    const result = calculateProperty(property, settings)
+    return { ...result, operatingCashflow: propertyOperatingCashflow(result, settings), ...propertyVoidHistory(property, state.tenants) }
+  }) : calculated
+  const modelFocusedCalculated = modelCalculated.filter(p => modelFocusedProperties.some(source => source.id === p.id))
+  const modelWorkspace = ['Overview', 'Costs & Cash Flows', 'Projections', 'Acquisition Simulator'].includes(section)
+  const variationProperty = variationEditor && state.properties.find(p => p.id === variationEditor.propertyId)
 
   const upcomingNotifications = actionableNotifications({
     properties: includedCalculated,
@@ -2038,7 +2027,9 @@ function PortfolioApp({ user, accessToken, onReady }) {
     setState((current) => {
       const previousProperty = current.properties.find((property) => property.id === draft.id) || null
       if (!current.companies.some((company) => company.id === draft.companyId)) return current
-      const synced = syncPropertyTenant(normalizePropertyRecord(draft), current.tenants)
+      // A property drawer may have been opened before a variation was saved.
+      // Preserve the latest separately managed nested variants rather than its stale snapshot.
+      const synced = syncPropertyTenant(normalizePropertyRecord({ ...draft, modelVariations: previousProperty?.modelVariations || [] }), current.tenants)
       const intendedLoans = stagedLoans ?? loansForProperty(current.loans || [], draft.id)
       const next = savePropertyLoans(current, synced.property, intendedLoans, removedLoanIds)
       const effectiveProperty = next.properties.find((property) => property.id === draft.id) || synced.property
@@ -2061,10 +2052,36 @@ function PortfolioApp({ user, accessToken, onReady }) {
     closeEditor()
   }
 
+  const selectVariation = (id, variantId) => setVariationSelections(current => {
+    const next = { ...current }; if (variantId) next[id] = variantId; else delete next[id]; return next
+  })
+  const openVariation = (id, variant = null) => setVariationEditor({ propertyId: id, variant })
+  const editModelProperty = id => {
+    const actual = state.properties.find(item => item.id === id)
+    const variant = variationsFor(actual).find(v => v.id === variationSelections[id])
+    if (variant) openVariation(id, variant)
+    else openPropertyEditor(id)
+  }
+  const saveVariationDraft = (id, draft) => {
+    setState(current => saveVariation(current, id, draft))
+    selectVariation(id, draft.id)
+    setVariationEditor(null)
+  }
+  const deleteVariation = (id, variant) => {
+    if (!window.confirm('Delete variation ' + variant.name + '? The original property is unchanged.')) return
+    setState(current => removeVariation(current, id, variant.id))
+    if (variationSelections[id] === variant.id) selectVariation(id, '')
+  }
+  const createPropertyFromVariation = (id, variant) => {
+    if (!requestPropertySlot()) return
+    const name = window.prompt('Create a separate BTL from this variation? It will start excluded from calculations and have new loan records. Original and variation are retained. Enter a unique BTL name:', variant.name)
+    if (name === null) return
+    try { setState(current => promoteVariation(current, id, variant.id, name)) } catch (error) { window.alert(error.message) }
+  }
   const cloneProperty = (id) => {
     if (!requestPropertySlot()) return
     const source = state.properties.find((p) => p.id === id)
-    const clone = applyLoansToProperty({ ...source, id: crypto.randomUUID(), name: `BTL${state.properties.length + 1}`, address: `${source.address} (copy)`, active: true, tenantId: '', tenantName: '', tenantEmail: '', tenantPhone: '', tenantOccupation: '', tenantMoveIn: '', tenantMoveOut: '', depositHeld: '', mortgageNumber: '', factorsProvider: '', factorsAccountNumber: '', buildingsInsuranceProvider: '', buildingsInsurancePolicyNumber: '', buildingsInsuranceInsuredValue: '', depositScheme: DEFAULT_DEPOSIT_SCHEME, depositRegistrationNumber: '' }, [])
+    const clone = applyLoansToProperty({ ...source, modelVariations: [], id: crypto.randomUUID(), name: `BTL${state.properties.length + 1}`, address: `${source.address} (copy)`, active: true, tenantId: '', tenantName: '', tenantEmail: '', tenantPhone: '', tenantOccupation: '', tenantMoveIn: '', tenantMoveOut: '', depositHeld: '', mortgageNumber: '', factorsProvider: '', factorsAccountNumber: '', buildingsInsuranceProvider: '', buildingsInsurancePolicyNumber: '', buildingsInsuranceInsuredValue: '', depositScheme: DEFAULT_DEPOSIT_SCHEME, depositRegistrationNumber: '' }, [])
     setEditingField('')
     setPendingProperty(clone)
     setEditingId(null)
@@ -2328,6 +2345,58 @@ function PortfolioApp({ user, accessToken, onReady }) {
     setMobilePropertyId(id)
     setSearch('')
   }
+  const navigateExperience = (nextSection) => {
+    if (!discardSingleChanges()) return
+    setSinglePropertyDirty(false)
+    setLunaPropertySelection(null)
+    setSection(nextSection)
+    setMobileNavOpen(false)
+    window.scrollTo?.({ top: 0, behavior: 'auto' })
+  }
+  const openPropertyHub = (id) => {
+    if (!discardSingleChanges()) return
+    setSinglePropertyDirty(false)
+    setLunaPropertySelection(null)
+    setMobilePropertyId(id)
+    setSearch('')
+    setPropertyWorkspaceView('hub')
+    setSection('Properties')
+    setMobileNavOpen(false)
+    window.scrollTo?.({ top: 0, behavior: 'auto' })
+  }
+  const openPropertyDestination = (destination, id) => {
+    if (!discardSingleChanges()) return
+    const property = calculated.find(p => p.id === id)
+    if (!property) return
+    if (destination === 'Timeline') {
+      setMobilePropertyId(id)
+      setPropertyWorkspaceView('timeline')
+      setSearch('')
+      setSection('Properties')
+      return
+    }
+    if (isCompanyAccount && ['Performance', 'Costs & Cash Flows'].includes(destination)) selectCompany(property.companyId)
+    const workspace = Object.keys(LUNA_WORKSPACES).find(key => LUNA_WORKSPACES[key] === destination)
+    setLunaPropertySelection(workspace ? { workspace, propertyId: String(id), id: crypto.randomUUID() } : null)
+    setSection(destination)
+    window.scrollTo?.({top: 0, behavior: 'auto'})
+  }
+  const openAttentionItem = (item) => {
+    if (item.type === 'buffer') { setSection('Overview'); setScenarioPreviewOpen(true); return }
+    if (item.type === 'tenancy') { openPropertyDestination('Tenants', item.propertyId); return }
+    if (item.type === 'remortgage') { openPropertyDestination('Remortgage Simulator', item.propertyId); return }
+    openPropertyEditor(item.propertyId, { gas:'gasExpiry', eicr:'eicrExpiry', pat:'patExpiry', epc:'epcExpiry' }[item.type] || '')
+  }
+  const toggleExperience = () => {
+    if (!discardSingleChanges()) return
+    const next = !experienceEnabled
+    window.localStorage.setItem('btl-consolidated-ui:' + user.id, next ? 'on' : 'off')
+    setExperienceEnabled(next)
+    setScenarioPreviewOpen(false)
+    setLunaPropertySelection(null)
+    setSinglePropertyDirty(false)
+    if (!next && propertyWorkspaceView === 'hub') setPropertyWorkspaceView('compare')
+  }
   const visibleWorkspaceNavigation = workspaceNavigation.filter(([label]) => {
     if (state.settings.accountType === 'private' && ['Companies', 'Companies House', 'Company Financial Summary'].includes(label)) return false
     return true
@@ -2351,7 +2420,13 @@ function PortfolioApp({ user, accessToken, onReady }) {
     setMobileNavOpen(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
-  const handleLunaUiActions = (actions) => dispatchClientUiActions(actions, {
+  const handleLunaUiActions = (actions) => {
+    // Reject the entire navigation batch before it can discard an unsaved edit.
+    const changesView = actions.some(action => ['navigate', 'open_entity'].includes(action.type) || (action.type === 'set_view_preferences' && Object.hasOwn(action.fields || {}, 'propertyWorkspaceView')))
+    if (changesView && !discardSingleChanges()) return { accepted: [], rejected: [{ error: 'Navigation cancelled: unsaved property changes retained.' }] }
+    if (changesView) setSinglePropertyDirty(false)
+    if (!experienceEnabled && actions.some(action => action.type === 'set_view_preferences' && (action.fields?.propertyWorkspaceView === 'hub' || action.fields?.scenarioPreviewOpen === true))) return { accepted: [], rejected: [{ error: 'Switch to the new layout to use the property hub or scenario preview.' }] }
+    return dispatchClientUiActions(actions, {
     properties: state.properties,
     accountType: state.settings.accountType,
   }, {
@@ -2367,6 +2442,15 @@ function PortfolioApp({ user, accessToken, onReady }) {
       if (Object.hasOwn(fields, 'advancedPropertyView')) setAdvancedPropertyView(fields.advancedPropertyView)
       if (Object.hasOwn(fields, 'propertySearch')) setSearch(fields.propertySearch)
       if (Object.hasOwn(fields, 'notificationsOpen')) setNotificationsOpen(fields.notificationsOpen)
+      if (Object.hasOwn(fields, 'propertyWorkspaceView')) {
+        setSection('Properties')
+        setPropertyWorkspaceView(fields.propertyWorkspaceView)
+        if (fields.propertyWorkspaceView === 'timeline') setSearch('')
+      }
+      if (Object.hasOwn(fields, 'scenarioPreviewOpen')) {
+        setScenarioPreviewOpen(fields.scenarioPreviewOpen)
+        if (fields.scenarioPreviewOpen) setSection('Overview')
+      }
     },
     navigateWorkspace: (workspace) => {
       setLunaPropertySelection(null)
@@ -2387,18 +2471,21 @@ function PortfolioApp({ user, accessToken, onReady }) {
       if (workspace === 'properties') {
         setSearch(property.name || property.address || property.postcode || '')
         setMobilePropertyId(property.id)
-        setPropertyWorkspaceView('compare')
+        setPropertyWorkspaceView(experienceEnabled ? 'hub' : 'compare')
       }
+      if (workspace === 'performance' && isCompanyAccount) selectCompany(property.companyId)
     },
     runSimulation: (simulator, fields) => {
       if (simulator !== 'acquisition' || !fields) return
       setLunaAcquisitionRequest({ id: crypto.randomUUID(), fields })
     },
   })
+  }
 
   const lunaSelectionFor = (workspace) => lunaPropertySelection?.workspace === workspace
     ? lunaPropertySelection
     : null
+  const tenantDirectory = tenantDirectoryScope(state.properties, state.tenants, lunaSelectionFor('tenants')?.propertyId)
   const complianceProperties = lunaSelectionFor('compliance')
     ? includedCalculated.filter((property) => String(property.id) === lunaPropertySelection.propertyId)
     : includedCalculated
@@ -2416,7 +2503,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
         </div>
         <div className="sidebar-body">
           <nav>
-            {navigationGroups.map((group) => {
+            {experienceEnabled ? <GroupedNavigation navigation={visibleWorkspaceNavigation} section={section} onNavigate={navigateExperience} labelFor={label => prankWorkspaceLabel(label, prankMode)} /> : navigationGroups.map((group) => {
               const items = visibleWorkspaceNavigation.filter(([, , , itemGroup]) => itemGroup === group)
               if (!items.length) return null
               return <React.Fragment key={group}>
@@ -2425,7 +2512,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
                   key={label}
                   className={section === label ? 'active' : ''}
                   aria-current={section === label ? 'page' : undefined}
-                  onClick={() => { setSection(label); setMobileNavOpen(false) }}
+                  onClick={() => { if (label === 'Tenants') setLunaPropertySelection(null); setSection(label); setMobileNavOpen(false) }}
                 ><Icon size={18} />{prankWorkspaceLabel(label, prankMode)}</button>)}
               </React.Fragment>
             })}
@@ -2440,8 +2527,9 @@ function PortfolioApp({ user, accessToken, onReady }) {
               </div>)}
             </>}
             <small>YOUR BTLS</small>
-            {calculated.map((p) => <div key={p.id} className={`property-nav-row ${p.active ? 'included' : 'excluded'}`}>
-              <button className="property-nav" onClick={() => { setSection('Properties'); setSearch(p.name); setMobilePropertyId(p.id); setMobileNavOpen(false) }}><span>{p.name}<small>{p.postcode}</small></span></button>
+            {calculated.map((p) => <React.Fragment key={p.id}><div className={`property-nav-row ${p.active ? 'included' : 'excluded'}`}>
+              <button className="property-nav" onClick={() => { if (experienceEnabled) { openPropertyHub(p.id); return } setSection('Properties'); setSearch(p.name); setMobilePropertyId(p.id); setMobileNavOpen(false) }}><span>{p.name}<small>{p.postcode}</small></span></button>
+              <VariationMenu property={p} selected={variationSelections[p.id]} onSelect={variantId => selectVariation(p.id, variantId)} onAdd={() => openVariation(p.id)} onEdit={v => openVariation(p.id, v)} onRemove={v => deleteVariation(p.id, v)} onPromote={v => createPropertyFromVariation(p.id, v)} />
               <button
                 type="button"
                 className={`property-nav-void ${p.simulatedVoid ? 'is-void' : 'is-rented'}`}
@@ -2463,7 +2551,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
                 />
                 <i />
               </label>
-            </div>)}
+            </div></React.Fragment>)}
           </nav>
           <details className="sidebar-model-inputs sidebar-disclosure sidebar-model-inputs-desktop">
             <summary>
@@ -2673,15 +2761,19 @@ function PortfolioApp({ user, accessToken, onReady }) {
             </select>
           </label>}
 
+          <div className="ux-context"><span>{experienceEnabled ? 'Consolidated view' : 'Classic view'}</span>{experienceEnabled && <><strong>{lunaPropertySelection && LUNA_WORKSPACES[lunaPropertySelection.workspace] === section ? (calculated.find(p => String(p.id) === lunaPropertySelection.propertyId)?.name || 'Selected property') : section === 'Overview' ? 'Combined enabled portfolio' : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? activeCompany.name : section === 'Banking' ? 'Account-wide banking' : 'Portfolio records'}</strong>{simulatedVoidPropertyIds.size > 0 && <span>· {simulatedVoidPropertyIds.size} simulated void{simulatedVoidPropertyIds.size === 1 ? '' : 's'}</span>}</>}<button type="button" className="text-button" onClick={toggleExperience}>{experienceEnabled ? 'Use classic layout' : 'Try consolidated layout'}</button></div>
+          {experienceEnabled && <div className="ux-scope-bar" aria-label="Portfolio context"><span><b>{section === 'Overview' ? 'Combined portfolio' : 'Current workspace'}</b><small>{includedProperties.length} properties included across portfolio · {simulatedVoidPropertyIds.size} simulated voids</small></span>{isCompanyAccount && ['Projections','Performance','Acquisition Simulator','Costs & Cash Flows','Company Financial Summary','Companies House'].includes(section) && <label>Company focus<select value={activeCompany.id} onChange={e => selectCompany(e.target.value)}>{state.companies.map(c => <option key={c.id} value={c.id}>{c.name}{c.enabled ? '' : ' (excluded from combined totals)'}</option>)}</select></label>}{['Overview','Projections','Acquisition Simulator','Costs & Cash Flows','Performance'].includes(section) && <button type="button" className="secondary-button small" onClick={() => setModelInputsPopupOpen(true)}>Model inputs</button>}</div>}
+          {(selectedModels.length > 0 || invalidModels.length > 0) && <div className="variation-banner" role="status"><div><strong>{modelWorkspace ? 'What-if model · ' : 'Original records · model variations not applied here'}{modelWorkspace && selectedModels.map(p => p.name + ': ' + p.modelVariationName + (p.active ? '' : ' (excluded)')).join(' · ')}</strong><small>{modelWorkspace ? 'Selected variations affect estimates, not actual records. ' : 'Saved variations are used in Overview, Costs & Cash Flows, Projections and Acquisition Simulator. '}{invalidModels.length > 0 && 'Invalid variation ignored; using original inputs.'}</small></div><button className="secondary-button small" onClick={() => setVariationSelections({})}>Reset to originals</button></div>}
           {section === 'Overview' && <>
             <div className="overview-desktop-summary-row">
-              <OverviewPortfolioDashboard portfolio={portfolio} settings={state.settings} />
+              <OverviewPortfolioDashboard portfolio={modelPortfolio} settings={state.settings} />
               <aside className="overview-rent-rail" aria-label="Rent schedule">
                 <RentMonthDial tenants={state.tenants} properties={includedProperties} />
               </aside>
             </div>
 
-            <OverviewScenarioStrip scenarios={portfolio.scenarios} count={portfolio.count} accountType={state.settings.accountType} allVoid={portfolio.allPropertiesSimulatedVoid} onOpenProjections={() => setSection('Projections')} />
+            {experienceEnabled && <><AttentionCentre properties={calculated} tenants={state.tenants || []} portfolio={portfolio} onOpen={openAttentionItem} onDiary={() => navigateExperience('Compliance')} /><div className="ux-context"><button type="button" className="secondary-button" onClick={() => setScenarioPreviewOpen(v => !v)} aria-expanded={scenarioPreviewOpen}>{scenarioPreviewOpen ? 'Hide what-if preview' : 'What if?'} <Sparkles size={16}/></button></div>{scenarioPreviewOpen && <ScenarioPreview properties={modelProperties} companies={state.companies || []} settings={state.settings} currentVoids={[...simulatedVoidPropertyIds]} includedIds={includedProperties.map(p => p.id)} onClose={() => setScenarioPreviewOpen(false)} />}</>}
+            <OverviewScenarioStrip scenarios={modelPortfolio.scenarios} count={modelPortfolio.count} accountType={state.settings.accountType} allVoid={modelPortfolio.allPropertiesSimulatedVoid} onOpenProjections={() => setSection('Projections')} />
 
             <section className="overview-operating-grid" aria-label="Properties">
               <div className="overview-properties-main">
@@ -2695,7 +2787,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
 
                 <div className="overview-property-view-stage" data-view="rows">
                   <section className="overview-property-rows">
-                    {calculated.map((p) => <OverviewPropertyRow key={p.id} property={p} onEdit={setEditingId} onClone={cloneProperty} onToggle={toggleProperty} />)}
+                    {modelCalculated.map((p) => <OverviewPropertyRow key={p.id} property={p} onEdit={editModelProperty} onClone={cloneProperty} onToggle={toggleProperty} onOpen={experienceEnabled ? openPropertyHub : editModelProperty} />)}
                   </section>
                 </div>
               </div>
@@ -2736,7 +2828,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
                   <span>Cashflow after tax <b>{currency(companyPortfolio.scenarios[0].cashflow)} /mo</b></span>
                 </div>
                 <div className="overview-property-view-stage"><section className="overview-property-rows">
-                  {companyOwned.map((property) => <OverviewPropertyRow key={property.id} property={property} onEdit={setEditingId} onClone={cloneProperty} onToggle={toggleProperty} />)}
+                  {companyOwned.map((property) => <OverviewPropertyRow key={property.id} property={property} onEdit={setEditingId} onClone={cloneProperty} onToggle={toggleProperty} onOpen={experienceEnabled ? openPropertyHub : setEditingId} />)}
                   {!companyOwned.length && <p>No properties are assigned to this company yet.</p>}
                 </section></div>
                 {state.companies.length > 1 && !companyOwned.length && <button className="text-button" onClick={() => removeCompany(company.id)}><Trash2 size={14} /> Remove empty company</button>}
@@ -2748,6 +2840,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             <section className={`properties-controls-bar ${propertyWorkspaceView === 'single' ? 'property-single-controls' : ''}`} aria-label="Property workspace controls">
               <div className="table-tools properties-tools">
                 <div className="property-view-mode property-workspace-mode" role="group" aria-label="Property workspace view">
+                  {experienceEnabled && <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'hub' ? 'active' : ''}`} data-ux-manage="true" aria-pressed={propertyWorkspaceView === 'hub'} onClick={() => changePropertyWorkspaceView('hub')}>Manage</button>}
                   <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'compare' ? 'active' : ''}`} aria-pressed={propertyWorkspaceView === 'compare'} onClick={() => changePropertyWorkspaceView('compare')}>Compare</button>
                   <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'timeline' ? 'active' : ''}`} aria-pressed={propertyWorkspaceView === 'timeline'} onClick={() => changePropertyWorkspaceView('timeline')}>Timeline</button>
                   <button type="button" className={`property-view-choice ${propertyWorkspaceView === 'single' ? 'active' : ''}`} aria-pressed={propertyWorkspaceView === 'single'} onClick={() => changePropertyWorkspaceView('single')}>Single property</button>
@@ -2774,7 +2867,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
               </div>
             </section>
 
-            {propertyWorkspaceView === 'timeline' ? <PropertyTimeline
+            {experienceEnabled && propertyWorkspaceView === 'hub' ? <PropertyHub key={mobileProperty?.id || 'empty'} property={mobileProperty} properties={calculated} companyName={isCompanyAccount ? state.companies.find(c => c.id === mobileProperty?.companyId)?.name : ''} tenants={state.tenants || []} loans={state.loans || []} expenses={state.expenses || []} timelineEvents={state.propertyTimelineEvents || []} onSelect={selectSingleProperty} onEdit={openPropertyEditor} onNavigate={openPropertyDestination} /> : propertyWorkspaceView === 'timeline' ? <PropertyTimeline
               property={mobileProperty}
               properties={calculated}
               loans={state.loans || []}
@@ -2927,23 +3020,28 @@ function PortfolioApp({ user, accessToken, onReady }) {
             onAssumptionChange={updateSetting}
             onOpenExpenses={() => setSection('Documents & Expenses')}
             selectionRequest={lunaSelectionFor('performance')}
+            showReconciliation={experienceEnabled}
+            bankScopeKnown={!isCompanyAccount || state.companies.length === 1}
+            onOpenBanking={() => navigateExperience('Banking')}
           />}
 
-          {section === 'Costs & Cash Flows' && <CostsWorkspace properties={focusedProperties} calculated={focusedCalculated} settings={effectiveSettings} portfolio={focusedPortfolio} onPropertyChange={updatePropertyField} onPropertyCommit={commitPropertyTimelineField} onLineItemChange={updateLineItem} onLineItemAdd={addLineItem} onLineItemRemove={removeLineItem} entryPeriodPreferences={state.costsCashflowPreferences} onEntryPeriodPreferencesChange={updateCostsCashflowPreferences} />}
+          {section === 'Costs & Cash Flows' && <CostsWorkspace properties={modelFocusedProperties} calculated={modelFocusedCalculated} settings={effectiveSettings} portfolio={modelFocusedPortfolio} onPropertyChange={(id, key, value) => { if (!modelFocusedCalculated.some(p => p.id === id && p.modelVariationName)) updatePropertyField(id, key, value) }} onPropertyCommit={(id, key, before, after) => { if (!modelFocusedCalculated.some(p => p.id === id && p.modelVariationName)) commitPropertyTimelineField(id, key, before, after) }} onLineItemChange={updateLineItem} onLineItemAdd={addLineItem} onLineItemRemove={removeLineItem} entryPeriodPreferences={state.costsCashflowPreferences} onEntryPeriodPreferencesChange={updateCostsCashflowPreferences} />}
 
-          {section === 'Documents & Expenses' && <ExpensesWorkspace expenses={state.expenses} properties={includedProperties} contractors={state.contractors || []} contractorTags={state.contractorTags || []} accountType={state.settings.accountType} companyName={effectiveSettings.companyName} captureRequest={documentCaptureRequest} onCaptureRequestConsumed={() => setDocumentCaptureRequest(null)} onChange={updateExpenses} selectionRequest={lunaSelectionFor('expenses')} />}
+          {section === 'Documents & Expenses' && <ExpensesWorkspace expenses={state.expenses} properties={experienceEnabled && lunaSelectionFor('expenses') ? state.properties : includedProperties} contractors={state.contractors || []} contractorTags={state.contractorTags || []} accountType={state.settings.accountType} companyName={effectiveSettings.companyName} captureRequest={documentCaptureRequest} onCaptureRequestConsumed={() => setDocumentCaptureRequest(null)} onChange={updateExpenses} selectionRequest={lunaSelectionFor('expenses')} />}
 
           {section === 'IDs & Credentials' && <CredentialsWorkspace credentials={state.credentials || []} onChange={updateCredentials} />}
 
           {section === 'Loans' && <LoansWorkspace loans={state.loans || []} properties={calculated} onSave={saveLoan} onDelete={removeLoan} onReorder={reorderLoansForDisplay} selectionRequest={lunaSelectionFor('loans')} />}
 
-          {section === 'Tenants' && <TenantsWorkspace tenants={includedTenants} properties={includedProperties} onSave={saveTenant} onRemove={removeTenant} selectionRequest={lunaSelectionFor('tenants')} />}
+          {section === 'Tenants' && <TenantsWorkspace {...tenantDirectory} onSave={saveTenant} onRemove={removeTenant} />}
 
           {section === 'Contractors' && <ContractorsWorkspace contractors={state.contractors || []} contractorTags={state.contractorTags || []} properties={state.properties || []} documents={state.expenses || []} onSave={saveContractor} onDelete={removeContractor} onTagsChange={updateContractorTags} onOpenDocuments={(request) => { setDocumentCaptureRequest({ ...request, nonce: Date.now() }); setSection('Documents & Expenses') }} selectionRequest={lunaSelectionFor('contractors')} />}
 
           {section === 'Plan & billing' && <><BillingWorkspace entitlement={effectiveEntitlement} onRefresh={refreshEntitlement} />{billingError && <p className="billing-message error billing-load-error">{billingError}</p>}</>}
 
-          {section === 'Company Financial Summary' && <CompanyFinancialSummaryWorkspace key={activeCompany.id} bankRefreshKey={bankRefreshKey} bankTransactionsScoped={state.companies.length === 1} user={user} properties={focusedProperties} loans={state.loans || []} tenants={focusedTenants} settings={effectiveSettings} />}
+          {section === 'Portfolio Schedule' && <PortfolioScheduleWorkspace properties={state.properties || []} loans={state.loans || []} companies={isCompanyAccount ? state.companies : []} />}
+
+          {section === 'Company Financial Summary' && <CompanyFinancialSummaryWorkspace key={activeCompany.id} bankRefreshKey={bankRefreshKey} bankTransactionsScoped={state.companies.length === 1} partialScope={summaryScope.partial} user={user} properties={summaryScope.properties} loans={state.loans || []} tenants={summaryTenants} settings={effectiveSettings} />}
 
           {section === 'Banking' && <>
             {isCompanyAccount && state.companies.length > 1 && <p className="panel company-bank-warning">Bank connections are account-wide. Accounts are not assigned to companies yet, so automatic bank cash updates are disabled to avoid mixing legal entities.</p>}
@@ -2951,7 +3049,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
           </>}
 
           {section === 'Projections' && <>
-            <section className="metrics-grid"><MetricCard eyebrow="MONTHLY APPRECIATION" value={currency(focusedPortfolio.appreciation)} delta={`${currency(focusedPortfolio.appreciation * 12)} annually`} icon={TrendingUp} tone="green" /><MetricCard eyebrow="FIXED COSTS" value={currency(focusedPortfolio.fixedCosts)} delta={`${currency(focusedPortfolio.fixedCosts * 12)} annually`} icon={Landmark} /><MetricCard eyebrow="VARIABLE COSTS" value={currency(portfolio.variableCosts)} delta="Voids, repairs & appliances" icon={Gauge} /><MetricCard eyebrow="EXTRACTIONS" value={currency(focusedPortfolio.extractionTotal)} delta={state.settings.accountType === 'private' ? 'Not used for private landlords' : 'Cash paid out; tax treatment set per line'} icon={WalletCards} disabled={state.settings.accountType === 'private'} /></section>
+            <section className="metrics-grid"><MetricCard eyebrow="MONTHLY APPRECIATION" value={currency(modelFocusedPortfolio.appreciation)} delta={`${currency(modelFocusedPortfolio.appreciation * 12)} annually`} icon={TrendingUp} tone="green" /><MetricCard eyebrow="FIXED COSTS" value={currency(modelFocusedPortfolio.fixedCosts)} delta={`${currency(modelFocusedPortfolio.fixedCosts * 12)} annually`} icon={Landmark} /><MetricCard eyebrow="VARIABLE COSTS" value={currency(modelFocusedPortfolio.variableCosts)} delta="Voids, repairs & appliances" icon={Gauge} /><MetricCard eyebrow="EXTRACTIONS" value={currency(modelFocusedPortfolio.extractionTotal)} delta={state.settings.accountType === 'private' ? 'Not used for private landlords' : 'Cash paid out; tax treatment set per line'} icon={WalletCards} disabled={state.settings.accountType === 'private'} /></section>
             <section className="panel scenarios-panel overview-cashflow-panel projections-scenarios">
               <header>
                 <div>
@@ -2960,9 +3058,10 @@ function PortfolioApp({ user, accessToken, onReady }) {
                   <p>Compare monthly cash available under different operating assumptions.</p>
                 </div>
               </header>
-              <ScenarioTable scenarios={focusedPortfolio.scenarios} count={focusedPortfolio.count} accountType={state.settings.accountType} variant="overview" allVoid={focusedPortfolio.allPropertiesSimulatedVoid} />
+              <ScenarioTable scenarios={modelFocusedPortfolio.scenarios} count={modelFocusedPortfolio.count} accountType={state.settings.accountType} variant="overview" allVoid={modelFocusedPortfolio.allPropertiesSimulatedVoid} />
             </section>
-            <ProjectionExplorer properties={focusedProperties} settings={effectiveSettings} portfolio={focusedPortfolio} onSettingChange={updateSetting} />
+            {experienceEnabled && <PlanningComparison key={user.id + ':' + state.settings.accountType + ':' + (isCompanyAccount ? activeCompany.id : 'private')} storageKey={'btl-planning-v1:' + user.id + ':' + state.settings.accountType + ':' + (isCompanyAccount ? activeCompany.id : 'private')} properties={modelFocusedProperties} settings={effectiveSettings} onNavigate={navigateExperience} />}
+            <ProjectionExplorer properties={modelFocusedProperties} settings={effectiveSettings} portfolio={modelFocusedPortfolio} onSettingChange={updateSetting} />
             <section className="panel assumptions-panel"><header><div><span className="kicker">MODEL INPUTS</span><h2>Portfolio assumptions</h2><p>Percentages are entered and displayed as true percentage values.</p></div></header><ModelInputFields settings={effectiveSettings} onSettingChange={updateSetting} onPercentChange={updatePercentSetting} /><PrivateLandlordInputs settings={state.settings} onSettingChange={updateSetting} /></section>
           </>}
 
@@ -2971,9 +3070,9 @@ function PortfolioApp({ user, accessToken, onReady }) {
             onChange={updateAcquisitionScenarios}
             defaultJurisdiction={state.settings.taxJurisdiction === 'scotland' ? 'scotland' : 'england-ni'}
             existingPropertyCount={state.properties.length}
-            properties={focusedProperties}
+            properties={modelFocusedProperties}
             settings={effectiveSettings}
-            portfolio={focusedPortfolio}
+            portfolio={modelFocusedPortfolio}
             plannerPreferences={state.nextBtlPreferences}
             onPlannerPreferencesChange={updateNextBtlPreferences}
             allowRealisticRelease={effectiveEntitlement.isOwner}
@@ -2989,7 +3088,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
             selectionRequest={lunaSelectionFor('remortgage')}
           />}
 
-          {section === 'Compliance' && <section className="panel compliance-panel"><header><div><span className="kicker">RELEVANT DATES</span><h2>Compliance & remortgage diary</h2></div></header><div className="compliance-list">{complianceDiaryItems(complianceProperties).map((item, index) => <div key={item.key}><span className={index < 3 ? 'date-badge urgent' : 'date-badge'}><CalendarClock size={17} /></span><p><b>{item.label}</b><small>{item.propertyName}</small></p><time>{shortDate(calendarDate(item.displayDate))}</time></div>)}</div></section>}
+          {section === 'Compliance' && (experienceEnabled ? <OperationalDiary properties={calculated} onOpen={openAttentionItem} /> : <section className="panel compliance-panel"><header><div><span className="kicker">RELEVANT DATES</span><h2>Compliance & remortgage diary</h2></div></header><div className="compliance-list">{complianceDiaryItems(complianceProperties).map((item, index) => <div key={item.key}><span className={index < 3 ? 'date-badge urgent' : 'date-badge'}><CalendarClock size={17} /></span><p><b>{item.label}</b><small>{item.propertyName}</small></p><time>{shortDate(calendarDate(item.displayDate))}</time></div>)}</div></section>)}
 
           {section === 'Companies House' && isCompanyAccount && <section className="company-house-directory">
             <div className="company-directory-actions"><button className="secondary-button small" onClick={addCompany}><Plus size={15} /> Add company</button></div>
@@ -3009,8 +3108,11 @@ function PortfolioApp({ user, accessToken, onReady }) {
         key={user.id}
         accessToken={accessToken}
         userId={user.id}
+        contextLabel={experienceEnabled ? (section === 'Properties' && propertyWorkspaceView === 'hub' && mobileProperty ? mobileProperty.name + ' · ' + (state.companies.find(c => c.id === mobileProperty.companyId)?.name || 'Private landlord') : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? section + ' · ' + activeCompany.name : section + (section === 'Overview' ? ' · combined enabled portfolio' : '')) : ''}
         uiActionContext={{ properties: state.properties, accountType: state.settings.accountType,
-          voidPropertyIds: [...simulatedVoidPropertyIds], advancedPropertyView, theme, accent: accentHue, propertySearch: search, notificationsOpen }}
+          voidPropertyIds: [...simulatedVoidPropertyIds], advancedPropertyView, theme, accent: accentHue, propertySearch: search, notificationsOpen,
+          currentWorkspace: settingsOpen ? 'settings' : Object.keys(LUNA_WORKSPACES).find(key => LUNA_WORKSPACES[key] === section),
+          selectedPropertyId: lunaSelectionFor(Object.keys(LUNA_WORKSPACES).find(key => LUNA_WORKSPACES[key] === section))?.propertyId || (section === 'Properties' && propertyWorkspaceView !== 'compare' && mobileProperty ? String(mobileProperty.id) : undefined), propertyWorkspaceView, scenarioPreviewOpen }}
         onPortfolioChange={(portfolio, updatedAt) => {
           // Never replace pending local edits with a Luna response. The next
           // version-checked save will rebase against that server revision.
@@ -3022,10 +3124,11 @@ function PortfolioApp({ user, accessToken, onReady }) {
       />
 
       <nav className="mobile-bottom-nav" aria-label="Mobile workspace navigation">
-        {visibleWorkspaceNavigation.slice(0, 4).map(([label, shortLabel, Icon]) => <button key={label} className={section === label ? 'active' : ''} onClick={() => navigateMobile(label)}><Icon size={20} /><span>{prankWorkspaceLabel(shortLabel, prankMode)}</span></button>)}
-        <button className={visibleWorkspaceNavigation.slice(4).some(([label]) => label === section) ? 'active' : ''} onClick={() => setMobileNavOpen(true)}><Menu size={20} /><span>More</span></button>
+        {experienceEnabled ? [['Overview','Overview',Gauge],['Properties','Portfolio',Home],['Banking','Finances',WalletCards],['Projections','Planning',TrendingUp]].map(([label,shortLabel,Icon]) => <button type="button" key={label} className={mobileWorkspace(section) === label ? 'active' : ''} aria-current={mobileWorkspace(section) === label ? 'page' : undefined} onClick={() => navigateExperience(label)}><Icon size={20}/><span>{shortLabel}</span></button>) : visibleWorkspaceNavigation.slice(0, 4).map(([label, shortLabel, Icon]) => <button key={label} className={section === label ? 'active' : ''} onClick={() => navigateMobile(label)}><Icon size={20} /><span>{prankWorkspaceLabel(shortLabel, prankMode)}</span></button>)}
+        <button className={(experienceEnabled ? mobileWorkspace(section) === 'More' : visibleWorkspaceNavigation.slice(4).some(([label]) => label === section)) ? 'active' : ''} onClick={() => setMobileNavOpen(true)}><Menu size={20} /><span>More</span></button>
       </nav>
 
+        {variationProperty && <VariationEditor key={variationEditor.variant?.id || variationProperty.id} property={variationProperty} properties={state.properties} loans={state.loans || []} initial={variationEditor.variant} onSave={draft => saveVariationDraft(variationProperty.id, draft)} onClose={() => setVariationEditor(null)} />}
         {editing && <EditDrawer companies={isCompanyAccount ? state.companies : []} property={editing} loans={loansForProperty(state.loans || [], editing.id)} availableLoans={state.loans || []} isNew={!state.properties.some((p) => p.id === editing.id)} focusField={editingField} onSave={saveProperty} onClose={closeEditor} onDelete={removeProperty} />}
         {upgradeOpen && <BillingWorkspace entitlement={effectiveEntitlement} modal onClose={() => setUpgradeOpen(false)} />}
       {!state.settings.onboardingComplete && <AccountSetupModal onComplete={completeAccountSetup} />}

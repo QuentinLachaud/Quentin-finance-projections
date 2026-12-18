@@ -1,5 +1,6 @@
 import { cashHeldFromAccounts, deduplicateTransactions, performanceTreatmentForTransaction } from './banking.js'
-import { calculateProperty } from './calculations.js'
+import { calculateProperty, propertiesWithProjectedLoanEvents } from './calculations.js'
+import { propertyOperatingCashflow } from './portfolioFields.js'
 import { effectiveLoanAmount, projectPropertyLoans } from './loans.js'
 
 const MS_DAY = 24 * 60 * 60 * 1000
@@ -512,12 +513,13 @@ const projectedPropertyAtMonth = (property, month, settings) => {
   const debt = repaymentBalanceAtMonth(property, month, settings)
   const currentRent = nonNegative(property?.rent)
   const rent = currentRent * ((1 + rentGrowth) ** years)
-  const managementShare = settings?.fullyManaged ? Math.max(0, finite(settings?.managementRate)) : 0
-  const rentDeltaContribution = (rent - currentRent) * (1 - managementShare)
-  const projected = Array.isArray(property?.financeLoans) ? projectPropertyLoans(property, month, settings?.rateShock || 0) : null
-  const newPayment = projected ? calculateProperty({ ...projected, latestValuation: value, rent }, settings).monthlyPayment : null
-  const paymentDelta = newPayment == null ? 0 : finite(property.monthlyPayment) - newPayment
-  const netCash = finite(property?.operatingCashflow) + rentDeltaContribution + paymentDelta
+  // Use the same property cost model for the change in cash flow: projected
+  // rent also changes percentage management and automatic void reserves.
+  // Preserve a supplied current operating-cashflow basis for legacy records.
+  const [opening] = propertiesWithProjectedLoanEvents([property], [], month, settings?.rateShock || 0, { openingPeriod: true })
+  const baseline = propertyOperatingCashflow(calculateProperty(property, settings), settings)
+  const projected = propertyOperatingCashflow(calculateProperty({ ...opening, latestValuation: value, rent }, settings), settings)
+  const netCash = (hasNumber(property.operatingCashflow) ? finite(property.operatingCashflow) : baseline) + projected - baseline
   return { value, debt, equity: value - debt, rent, netCash }
 }
 

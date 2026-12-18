@@ -33,7 +33,7 @@ const initialMessages = (userId) => {
     : [assistantMessage(LUNA_GREETING, false)]
 }
 
-export default function LunaAssistant({ accessToken, userId, onPortfolioChange, onUiActions, onBankChange, uiActionContext = {} }) {
+export default function LunaAssistant({ accessToken, userId, onPortfolioChange, onUiActions, onBankChange, uiActionContext = {}, contextLabel = '' }) {
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState('')
   const [messages, setMessages] = useState(() => initialMessages(userId))
@@ -78,7 +78,10 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     if (!response.ok) throw new Error(result.error || 'Luna could not complete that request.')
     if (result.portfolio) onPortfolioChange?.(result.portfolio, result.updatedAt || null)
     if (result.bankChanged === true) onBankChange?.()
-    if (Array.isArray(result.uiActions) && result.uiActions.length) onUiActions?.(result.uiActions)
+    if (Array.isArray(result.uiActions) && result.uiActions.length) {
+      const outcome = onUiActions?.(result.uiActions)
+      if (outcome?.rejected?.length) result.message = (result.message || '') + '\n\nLocal UI actions not completed: ' + outcome.rejected.map(item => item.error).join('; ')
+    }
     return result
   }
 
@@ -213,7 +216,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     ))
     // Confirmation and continuation are intentionally different. A continuation
     // can only submit an ordinary user request; it cannot set confirmed=true.
-    setPending(result.confirmation || (plan ? { kind: 'continuation', plan, replyId: reply.id } : null))
+    setPending(result.confirmation || (plan ? { kind: 'continuation', plan, replyId: reply.id, expectedUpdatedAt: result.continuation.expectedUpdatedAt } : null))
   }
 
   const declineContinuation = () => {
@@ -238,7 +241,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
     setWorking(true)
     setMessages((current) => appendMessage(current, turn))
     try {
-      const result = await call({ message, history })
+      const result = await call({ message, history, continuationRevision: pending.expectedUpdatedAt })
       receiveResult(result, turn.id)
     } catch (error) {
       setMessages((current) => appendMessage(current, assistantMessage(error.message + ' Review the current saved portfolio before requesting further changes.', false)))
@@ -290,6 +293,7 @@ export default function LunaAssistant({ accessToken, userId, onPortfolioChange, 
         <button type="button" className="luna-close" onClick={closePanel} aria-label="Close Luna"><X size={18} /></button>
       </div>
     </header>
+    {contextLabel && <div className="ux-luna-context"><span>Viewing <b>{contextLabel}</b></span><button type="button" className="text-button" disabled={working || Boolean(pending) || recording || transcribing || Boolean(input.trim())} onClick={() => setInput('Explain the key figures and any actions I should consider for this view: ' + contextLabel + '. Ask me if the scope is ambiguous.')}>Explain this view</button></div>}
     <div className="luna-messages" aria-live="polite">
       {messages.slice(-10).map((message) => {
         const chatActions = message.role === 'assistant' ? safeLunaChatActions(message.chatActions, uiActionContext) : []

@@ -54,7 +54,9 @@ describe('Costs & Cash Flows monthly / annual entry integration', () => {
     expect(workspace).toContain('value={currency(portfolio.companyCosts)}')
     expect(workspace).toContain('value={currency(portfolio.extractionTotal)}')
     expect(workspace).not.toContain('focusedPortfolio')
-    expect(app).toContain('settings={effectiveSettings} portfolio={focusedPortfolio}')
+    expect(app).toContain('settings={effectiveSettings} portfolio={modelFocusedPortfolio}')
+    expect(app).toContain('calculatePortfolio(modelFocusedProperties, effectiveSettings)')
+    expect(workspace).toContain('disabled={Boolean(property.modelVariationName)}')
   })
 
   it('has responsive styling for the wider cadence-aware controls', () => {
@@ -63,4 +65,24 @@ describe('Costs & Cash Flows monthly / annual entry integration', () => {
     expect(styles).toMatch(/@media \(max-width: 760px\)[\s\S]*?\.money-period-input input[\s\S]*?font-size:\s*16px/)
     expect(styles).toMatch(/@media \(max-width: 520px\)[\s\S]*?\.cost-category > label[\s\S]*?grid-template-columns:\s*1fr/)
   })
+
+  it('sizes the expanded line-item grid from its own panel, not the outer details row', () => {
+    expect(app).toContain('className="cashflow-line-fields"')
+    expect(styles).toMatch(/\.cashflow-lines\s*\{\s*container: cashflow-lines \/ inline-size;/)
+    expect(styles).toMatch(/\.cashflow-line-fields\s*\{\s*display: grid;\s*grid-template-columns: 28px minmax\(0, 1fr\)/)
+    expect(styles).toMatch(/@container cashflow-lines \(min-width: 500px\)\s*\{\s*\.cashflow-line-fields\s*\{\s*grid-template-columns: 30px minmax\(224px, 1fr\) minmax\(145px, \.7fr\) 32px/)
+    expect(styles).toMatch(/@container cashflow-lines \(min-width: 680px\)\s*\{\s*\.cashflow-editor:not\(\.company\) \.cashflow-line-fields\s*\{\s*grid-template-columns: 30px minmax\(130px, 1fr\) 224px 145px 32px/)
+    expect(styles).toMatch(/@container cashflow-lines \(min-width: 820px\)\s*\{\s*\.cashflow-editor\.company \.cashflow-line-fields\s*\{\s*grid-template-columns: 30px minmax\(130px, 1fr\) 224px 145px 120px 32px/)
+    expect(styles).not.toMatch(/\.cashflow-line-fields\s*\{[^}]*minmax\(130px, 1fr\) 130px/)
+  })
+
+  it('stacks the cadence selector when a money field cannot fit both controls', () => {
+    expect(styles).toMatch(/\.money-period-control\s*\{\s*container: money-period-control \/ inline-size;/)
+    const narrow = styles.split('@container money-period-control (max-width: 205px) {')[1]
+    expect(narrow).toBeDefined()
+    expect(narrow).toMatch(/\.money-input\.money-period-input\s*\{\s*display: grid;\s*grid-template-columns: auto minmax\(0, 1fr\)/)
+    expect(narrow).toMatch(/\.money-period-input input\s*\{\s*width: 100% !important;/)
+    expect(narrow).toMatch(/\.money-period-input select\s*\{\s*grid-column: 1 \/ -1;\s*width: 100%;\s*min-width: 0;/)
+  })
+
 })

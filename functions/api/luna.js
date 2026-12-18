@@ -257,9 +257,11 @@ const portfolioTool = {
     'Use names/addresses when IDs are unknown; the server resolves unambiguous targets.',
     'For a property rent or other direct property field use property.get. For complete linked property context use property.context.',
     'For portfolio-wide or selected BTL financial calculations use portfolio.financial_summary, with data.properties as an array of names/IDs for a subset.',
-    'For portfolio projections use portfolio.projection with optional months, milestones and data.company; projections use the selected company (active company by default). For company.list/get/financial_summary use company name or ID; portfolio.financial_summary combines enabled companies using the existing separate-tax engine. For hypothetical voids use data.voidProperties as an array of property references; transient UI-only toggles are not available in chat.',
+    'For portfolio projections use portfolio.projection with optional months, milestones and data.company; projections use the selected company (active company by default). For company.list/get/financial_summary use company name or ID; portfolio.financial_summary combines enabled companies using the existing separate-tax engine. For hypothetical voids use data.voidProperties as an array of property references; use view.get to read transient UI-only toggles when explicitly requested.',
     'For actual purchase timing use next_btl.calculate (target company name or null for active company). Optional data: purchasePrice, appreciationPercent, scenarioIndex, preserveBuffer, includeExtraction, includeRentGrowth, jurisdiction, ltv, adsRate, legalFees, mortgageFee, mortgageFeeAddedToLoan, releaseMode, voidProperties. Use acquisition.calculate for purchase cash/tax (target saved scenario or null, data purchasePrice and acquisition assumptions). Use remortgage.simulate for an unsaved comparison (target property or null, data.left/right as remortgage scenario fields). All are read-only and return calculated values, not a UI handoff.',
+    'For contractor.create or contractor.update, set data.status to standard, starred, or blacklisted. Restore/unstar means standard. Never represent multiple statuses at once. Contractor propertyIds and tagIds accept names or IDs; contractor_tag.list lists available tags. loan.reorder uses a zero-based data.index. property.void_history returns the UI historical void calculation based on tenancy records. notification.list includes operationalDiary (including financially excluded properties and overdue certificates).',
     'For expenses and receipt metadata search use expense.filtered with property, category, date, query and offset filters; for generated property history use timeline.view. For targeted cross-domain records use portfolio.context with data.collections (up to four), optional limit and offset: properties, loans, tenants, expenses, contractors, contractorTags, propertyTimelineEvents, performanceEvents, acquisitionScenarios, remortgageComparisons, companyCosts, extractions, notificationPreferences. It excludes credentials and external banking tables.',
+    'Company writes: company.create with data.name/companyNumber, company.update with target company and data.name/companyNumber/enabled, company.set_active with enabled boolean, company.select to select active company, company.delete only empty companies. property.create accepts data.company for ownership; property.set_company requires explicit destination company in data.company and separate confirmation. Company financial settings use settings.update with target company or data.company and financial keys only. For company_cost/extraction operations specify data.company, and the target is the line item name/ID. For multiple companies identify the intended company before writing; do not change global settings to represent company-specific values. settings.get, company_cost.list and extraction.list accept company scope. Never infer an ownership transfer from a mere financial question.',
     'For multiple linked writes in one transaction use portfolio.batch with data.actions array, each containing operation, target and data. Never run a partially successful batch.',
     'For documents use document.list/get to find attached metadata by title, filename, property, type or contractor. document.update can change title, fileName, type, tagIds, contractor (name/ID or null), and association {kind:"property",property:"BTL1"}, {kind:"unassigned"} or unambiguous company. Never fabricate a storage path, claim to read file contents, upload or delete a binary file. Use the Documents & Expenses workspace for binary files.',
     'For bank.review use the same bounded filters as bank.transactions to find records needing review. To change bank reporting metadata use bank.transaction.update with the exact returned transaction UUID and data category, property (name/ID or null), performanceTreatment, excludeFromPerformance or isTransfer. It always requires separate confirmation and does not change the bank amount. Never use this for a payment, bank connection, bulk update or portfolio.batch.',
@@ -300,7 +302,7 @@ const uiActionTool = {
   description: [
     'Safely open an allow-listed BTL Portfolio workspace, select one unambiguous real property there, or run the existing acquisition simulator.',
     'Use workspace.open for a clear workspace request, property.open for a property-specific request, and acquisition.simulate for purchase-timing scenarios.',
-    'Use void.set with target BTL or data.properties array of names/IDs plus data.enabled boolean to change temporary simulated voids, or void.clear to clear all. Never use a rent update for a simulation. Use view.get for actual local temporary voids and presentation preferences; use view.set for explicitly requested theme, accent, advancedPropertyView, propertySearch or notificationsOpen. These actions never write portfolio data.',
+    'Use void.set with target BTL or data.properties array of names/IDs plus data.enabled boolean to change temporary simulated voids, or void.clear to clear all. Never use a rent update for a simulation. Use view.get for actual local temporary voids and presentation preferences; use view.set for explicitly requested theme, accent, advancedPropertyView, propertySearch, notificationsOpen, propertyWorkspaceView (compare/single/timeline/hub), or scenarioPreviewOpen. These actions never write portfolio data.',
     'For a calculation based on the current UI simulation, use view.get then pass its voidPropertyIds to the existing calculation as data.voidProperties. Do not silently apply UI toggles to ordinary saved-state questions.',
     'Do not use this tool for casual questions, ambiguous destinations, portfolio writes, arbitrary URLs, DOM access, selectors, or code execution.',
     `Supported operations: ${LUNA_UI_OPERATIONS.join(', ')}.`,
@@ -336,6 +338,8 @@ const uiActionTool = {
           advancedPropertyView: { type: 'boolean' },
           propertySearch: { type: 'string' },
           notificationsOpen: { type: 'boolean' },
+          propertyWorkspaceView: { type: 'string', enum: ['compare', 'single', 'timeline', 'hub'] },
+          scenarioPreviewOpen: { type: 'boolean' },
         },
         additionalProperties: false,
       },
@@ -350,7 +354,7 @@ const instructions = [
   'You are Luna inside BTL Portfolio, a private property-portfolio application.',
   'Use portfolio_action whenever the answer depends on the user’s portfolio or whenever the user asks to change it.',
   'Use client_ui_action for explicit navigation, local view preferences or temporary simulated voids, and to read local view context when a question depends on it. Answer calculations in chat using deterministic read operations.',
-  'For property performance, use property.open with workspace performance. Resolve references through the tool; never invent an entity ID.',
+  'For property performance, use property.open with workspace performance. Resolve references through the tool; never invent an entity ID. For this property or current view, read view.get first; only use selectedPropertyId if present, otherwise ask which property. Treat queued UI navigation as provisional until the client accepts it.',
   'For questions about when the user can afford the next BTL, use next_btl.calculate, returning the actual purchase window, company scope, assumptions and whether reached. Never open the simulator instead of answering unless explicitly requested.',
   'Obvious destination mapping: properties=properties, tenants=tenants, expenses/cost documents=expenses, cash-flow costs=costs, performance=performance, forecasts=projections, mortgages=loans, remortgage=remortgage, compliance=compliance, Companies House=companies_house, banking=banking, plan/billing=plan, settings=settings.',
   'If several destinations are genuinely plausible, answer without navigating. Do not navigate for casual or general questions.',
@@ -447,6 +451,13 @@ const executeConfirmed = async ({ env, authorization, user, confirmation }) => {
     return json({ error: 'This Luna confirmation is invalid.' }, 400)
   }
   const loaded = await loadPortfolio(env, authorization, user.id)
+  // Confirmation is a decision about the exact revision the user reviewed.
+  // Do not resolve names against a changed portfolio after a stale prompt.
+  if (!Object.hasOwn(confirmation, 'expectedUpdatedAt') || confirmation.expectedUpdatedAt !== loaded.updatedAt) {
+    return json({ error: 'The portfolio changed or this confirmation has expired. Review the current data and request the action again.' }, 409)
+  }
+  const pending = executePortfolioAction(loaded.portfolio, confirmation.arguments)
+  if (!pending.confirmationRequired) return json({ error: 'This action does not require confirmation.' }, 400)
   const result = executePortfolioAction(loaded.portfolio, confirmation.arguments, { confirmed: true })
   if (!result.mutated) return json({ error: 'The confirmed action did not change the portfolio.' }, 400)
   const saved = await savePortfolio(env, authorization, user.id, result.state, loaded.updatedAt)
@@ -503,6 +514,9 @@ export async function onRequestPost({ request, env }) {
     if (!message || message.length > 3000) return json({ error: 'Enter a short request for Luna.' }, 400)
 
     const loaded = await loadPortfolio(env, authorization, user.id)
+    if (Object.hasOwn(body, 'continuationRevision') && body.continuationRevision !== loaded.updatedAt) {
+      return json({ error: 'The portfolio changed after this continuation was proposed. Review the latest data and request a new remaining plan.' }, 409)
+    }
     let portfolio = loaded.portfolio
     let revision = loaded.updatedAt
     let changed = false
@@ -615,7 +629,7 @@ export async function onRequestPost({ request, env }) {
             portfolio: changed ? portfolio : null,
             uiActions,
             chatActions,
-            confirmation: { name: call.name, arguments: args },
+            confirmation: { name: call.name, arguments: args, expectedUpdatedAt: revision },
             updatedAt: changed ? revision : null,
           }, 'confirmation')
         }
@@ -677,7 +691,7 @@ export async function onRequestPost({ request, env }) {
       message: 'I have paused before taking further actions.\n\n' + savedProgress + '\n\n' + checkpoint.summary
         + '\n\n**Proposed remaining steps**\n' + checkpoint.steps.map((item, index) => (index + 1) + '. ' + item).join('\n')
         + '\n\nApprove to continue with these steps, or decline to stop. Already saved changes will remain saved.',
-      continuation,
+      continuation: { ...continuation, expectedUpdatedAt: revision },
     }, 'paused')
     } catch (error) {
       // Never invite a replay of already committed writes after a later error.

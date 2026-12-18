@@ -473,7 +473,7 @@ export default function TimeToNextBtl({
           <span>Starting surplus cash</span>
           <strong>{currency(result.startingSurplus)}</strong>
           <small>{preserveBuffer ? 'Available above your 6-month buffer' : 'All current company cash available'}</small>
-          {preserveBuffer && <small className="reserve">Reserve protected: {currency(result.reserveCash)}</small>}
+          {preserveBuffer && <small className="reserve">Reserve target: {currency(result.reserveCash)}{result.reserveShortfall > 0 ? ` · ${currency(result.reserveShortfall)} still to fund before purchase` : ' · fully funded'}</small>}
         </div>
 
         {usingSavedAcquisition

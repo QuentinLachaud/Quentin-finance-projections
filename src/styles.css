@@ -2962,14 +2962,51 @@ textarea {
 
 .mobile-line-summary { display: none; }
 .mobile-line-details { display: block; }
+/* Expanded rows must respond to the panel width, not the viewport width:
+   Company Costs and Extractions can sit side by side on desktop. */
+.cashflow-lines {
+  container: cashflow-lines / inline-size;
+}
 .cashflow-line-fields {
   display: grid;
-  grid-template-columns: 30px minmax(130px, 1fr) 130px 145px 120px 32px;
+  grid-template-columns: 28px minmax(0, 1fr);
   align-items: end;
   gap: 9px;
 }
-.cashflow-editor:not(.company) .cashflow-line-fields { grid-template-columns: 30px minmax(130px, 1fr) 130px 145px 32px; }
-.cashflow-line-fields > label:not(.cashflow-enabled) { display: grid; gap: 5px; }
+.cashflow-line-fields > label:not(.cashflow-enabled) {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  grid-column: 2;
+}
+.cashflow-line-fields > .cashflow-delete {
+  grid-column: 2;
+  justify-self: end;
+}
+@media (min-width: 761px) {
+  @container cashflow-lines (min-width: 500px) {
+    .cashflow-line-fields {
+      grid-template-columns: 30px minmax(224px, 1fr) minmax(145px, .7fr) 32px;
+    }
+    .cashflow-line-fields > label.cashflow-name { grid-column: 2 / -1; }
+    .cashflow-line-fields > label.cashflow-tax { grid-column: 3; }
+    .cashflow-line-fields > .cashflow-delete { grid-column: 4; }
+  }
+  @container cashflow-lines (min-width: 680px) {
+    .cashflow-editor:not(.company) .cashflow-line-fields {
+      grid-template-columns: 30px minmax(130px, 1fr) 224px 145px 32px;
+    }
+    .cashflow-editor:not(.company) .cashflow-line-fields > label,
+    .cashflow-editor:not(.company) .cashflow-line-fields > .cashflow-delete { grid-column: auto; }
+  }
+  @container cashflow-lines (min-width: 820px) {
+    .cashflow-editor.company .cashflow-line-fields {
+      grid-template-columns: 30px minmax(130px, 1fr) 224px 145px 120px 32px;
+    }
+    .cashflow-editor.company .cashflow-line-fields > label,
+    .cashflow-editor.company .cashflow-line-fields > .cashflow-delete { grid-column: auto; }
+  }
+}
 .cashflow-line-fields > label > span { color: #7a8580; font-size: 10px; }
 .cashflow-line-fields > label > input,
 .cashflow-line-fields > label > select {
@@ -3057,8 +3094,7 @@ textarea {
   .mobile-line-summary > strong { color: var(--green); font-size: 14px; }
   .mobile-line-summary .mobile-detail-chevron { display: block; color: #7b8781; }
   .mobile-line-details[open] .mobile-line-summary .mobile-detail-chevron { transform: rotate(180deg); }
-  .cashflow-line-fields,
-  .cashflow-editor:not(.company) .cashflow-line-fields {
+  .cashflow-line-fields {
     grid-template-columns: 28px minmax(0, 1fr);
     gap: 11px 10px;
     padding: 6px 0 14px;
@@ -17758,4 +17794,22 @@ button.contractor-tag-chip { cursor: pointer; }
   border-radius: 0.65rem;
   font-size: 0.9rem;
   line-height: 1.5;
+}
+
+/* Keep the amount readable even in narrow property or cashflow cards. */
+.money-period-control { container: money-period-control / inline-size; }
+@container money-period-control (max-width: 205px) {
+  .money-input.money-period-input {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .money-period-input input { width: 100% !important; }
+  .money-period-input select {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 7px 7px;
+  }
 }
