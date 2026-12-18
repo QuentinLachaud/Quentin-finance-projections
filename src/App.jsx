@@ -40,6 +40,8 @@ import RemortgageSimulator from './RemortgageSimulator.jsx'
 import AcquisitionSimulator from './AcquisitionSimulator.jsx'
 import OverviewPortfolioDashboard from './OverviewPortfolioDashboard.jsx'
 import { GroupedNavigation, AttentionCentre, OperationalDiary, PropertyHub, ScenarioPreview } from './PortfolioExperience.jsx'
+import { mobileWorkspace } from './portfolioExperience.js'
+import PlanningComparison from './PlanningComparison.jsx'
 import { canAddProperty, normalizeEntitlement, showFreeSupport } from './billing.js'
 import { isSupabaseConfigured, supabase } from './supabase.js'
 import { formatPropertyAddress, formatRateComposition, includedPortfolioProperties, propertyOperatingCashflow, shouldSelectZeroInput, tenantDirectoryScope, tenantsForIncludedProperties, visiblePropertyRows } from './portfolioFields.js'
@@ -2757,6 +2759,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
           </label>}
 
           <div className="ux-context"><span>{experienceEnabled ? 'Consolidated view' : 'Classic view'}</span>{experienceEnabled && <><strong>{lunaPropertySelection && LUNA_WORKSPACES[lunaPropertySelection.workspace] === section ? (calculated.find(p => String(p.id) === lunaPropertySelection.propertyId)?.name || 'Selected property') : section === 'Overview' ? 'Combined enabled portfolio' : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? activeCompany.name : section === 'Banking' ? 'Account-wide banking' : 'Portfolio records'}</strong>{simulatedVoidPropertyIds.size > 0 && <span>· {simulatedVoidPropertyIds.size} simulated void{simulatedVoidPropertyIds.size === 1 ? '' : 's'}</span>}</>}<button type="button" className="text-button" onClick={toggleExperience}>{experienceEnabled ? 'Use classic layout' : 'Try consolidated layout'}</button></div>
+          {experienceEnabled && <div className="ux-scope-bar" aria-label="Portfolio context"><span><b>{section === 'Overview' ? 'Combined portfolio' : 'Current workspace'}</b><small>{includedProperties.length} properties included across portfolio · {simulatedVoidPropertyIds.size} simulated voids</small></span>{isCompanyAccount && ['Projections','Performance','Acquisition Simulator','Costs & Cash Flows','Company Financial Summary','Companies House'].includes(section) && <label>Company focus<select value={activeCompany.id} onChange={e => selectCompany(e.target.value)}>{state.companies.map(c => <option key={c.id} value={c.id}>{c.name}{c.enabled ? '' : ' (excluded from combined totals)'}</option>)}</select></label>}{['Overview','Projections','Acquisition Simulator','Costs & Cash Flows','Performance'].includes(section) && <button type="button" className="secondary-button small" onClick={() => setModelInputsPopupOpen(true)}>Model inputs</button>}</div>}
           {(selectedModels.length > 0 || invalidModels.length > 0) && <div className="variation-banner" role="status"><div><strong>{modelWorkspace ? 'What-if model · ' : 'Original records · model variations not applied here'}{modelWorkspace && selectedModels.map(p => p.name + ': ' + p.modelVariationName + (p.active ? '' : ' (excluded)')).join(' · ')}</strong><small>{modelWorkspace ? 'Selected variations affect estimates, not actual records. ' : 'Saved variations are used in Overview, Costs & Cash Flows, Projections and Acquisition Simulator. '}{invalidModels.length > 0 && 'Invalid variation ignored; using original inputs.'}</small></div><button className="secondary-button small" onClick={() => setVariationSelections({})}>Reset to originals</button></div>}
           {section === 'Overview' && <>
             <div className="overview-desktop-summary-row">
@@ -2861,7 +2864,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
               </div>
             </section>
 
-            {experienceEnabled && propertyWorkspaceView === 'hub' ? <PropertyHub key={mobileProperty?.id || 'empty'} property={mobileProperty} properties={calculated} companyName={isCompanyAccount ? state.companies.find(c => c.id === mobileProperty?.companyId)?.name : ''} tenants={state.tenants || []} loans={state.loans || []} expenses={state.expenses || []} onSelect={selectSingleProperty} onEdit={openPropertyEditor} onNavigate={openPropertyDestination} /> : propertyWorkspaceView === 'timeline' ? <PropertyTimeline
+            {experienceEnabled && propertyWorkspaceView === 'hub' ? <PropertyHub key={mobileProperty?.id || 'empty'} property={mobileProperty} properties={calculated} companyName={isCompanyAccount ? state.companies.find(c => c.id === mobileProperty?.companyId)?.name : ''} tenants={state.tenants || []} loans={state.loans || []} expenses={state.expenses || []} timelineEvents={state.propertyTimelineEvents || []} onSelect={selectSingleProperty} onEdit={openPropertyEditor} onNavigate={openPropertyDestination} /> : propertyWorkspaceView === 'timeline' ? <PropertyTimeline
               property={mobileProperty}
               properties={calculated}
               loans={state.loans || []}
@@ -3053,6 +3056,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
               </header>
               <ScenarioTable scenarios={modelFocusedPortfolio.scenarios} count={modelFocusedPortfolio.count} accountType={state.settings.accountType} variant="overview" allVoid={modelFocusedPortfolio.allPropertiesSimulatedVoid} />
             </section>
+            {experienceEnabled && <PlanningComparison key={user.id + ':' + state.settings.accountType + ':' + (isCompanyAccount ? activeCompany.id : 'private')} storageKey={'btl-planning-v1:' + user.id + ':' + state.settings.accountType + ':' + (isCompanyAccount ? activeCompany.id : 'private')} properties={modelFocusedProperties} settings={effectiveSettings} onNavigate={navigateExperience} />}
             <ProjectionExplorer properties={modelFocusedProperties} settings={effectiveSettings} portfolio={modelFocusedPortfolio} onSettingChange={updateSetting} />
             <section className="panel assumptions-panel"><header><div><span className="kicker">MODEL INPUTS</span><h2>Portfolio assumptions</h2><p>Percentages are entered and displayed as true percentage values.</p></div></header><ModelInputFields settings={effectiveSettings} onSettingChange={updateSetting} onPercentChange={updatePercentSetting} /><PrivateLandlordInputs settings={state.settings} onSettingChange={updateSetting} /></section>
           </>}
@@ -3115,8 +3119,8 @@ function PortfolioApp({ user, accessToken, onReady }) {
       />
 
       <nav className="mobile-bottom-nav" aria-label="Mobile workspace navigation">
-        {experienceEnabled ? [['Overview','Overview',Gauge],['Properties','Portfolio',Home],['Banking','Finances',WalletCards],['Performance','Planning',TrendingUp]].map(([label,shortLabel,Icon]) => <button type="button" key={label} className={section === label ? 'active' : ''} onClick={() => navigateExperience(label)}><Icon size={20}/><span>{shortLabel}</span></button>) : visibleWorkspaceNavigation.slice(0, 4).map(([label, shortLabel, Icon]) => <button key={label} className={section === label ? 'active' : ''} onClick={() => navigateMobile(label)}><Icon size={20} /><span>{prankWorkspaceLabel(shortLabel, prankMode)}</span></button>)}
-        <button className={(experienceEnabled ? !['Overview','Properties','Banking','Performance'].includes(section) : visibleWorkspaceNavigation.slice(4).some(([label]) => label === section)) ? 'active' : ''} onClick={() => setMobileNavOpen(true)}><Menu size={20} /><span>More</span></button>
+        {experienceEnabled ? [['Overview','Overview',Gauge],['Properties','Portfolio',Home],['Banking','Finances',WalletCards],['Projections','Planning',TrendingUp]].map(([label,shortLabel,Icon]) => <button type="button" key={label} className={mobileWorkspace(section) === label ? 'active' : ''} aria-current={mobileWorkspace(section) === label ? 'page' : undefined} onClick={() => navigateExperience(label)}><Icon size={20}/><span>{shortLabel}</span></button>) : visibleWorkspaceNavigation.slice(0, 4).map(([label, shortLabel, Icon]) => <button key={label} className={section === label ? 'active' : ''} onClick={() => navigateMobile(label)}><Icon size={20} /><span>{prankWorkspaceLabel(shortLabel, prankMode)}</span></button>)}
+        <button className={(experienceEnabled ? mobileWorkspace(section) === 'More' : visibleWorkspaceNavigation.slice(4).some(([label]) => label === section)) ? 'active' : ''} onClick={() => setMobileNavOpen(true)}><Menu size={20} /><span>More</span></button>
       </nav>
 
         {variationProperty && <VariationEditor key={variationEditor.variant?.id || variationProperty.id} property={variationProperty} properties={state.properties} loans={state.loans || []} initial={variationEditor.variant} onSave={draft => saveVariationDraft(variationProperty.id, draft)} onClose={() => setVariationEditor(null)} />}
