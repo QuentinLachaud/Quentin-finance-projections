@@ -10,7 +10,7 @@ const oneYearBefore = (date) => { const d = new Date(`${date}T12:00:00Z`); d.set
 const money = (value) => value == null || !Number.isFinite(Number(value)) ? 'Unavailable' : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }).format(value)
 const pct = (value) => value == null || !Number.isFinite(Number(value)) ? 'Unavailable' : `${(value * 100).toFixed(1)}%`
 
-export default function CompanyFinancialSummaryWorkspace({ user, properties, loans, tenants, settings, bankTransactionsScoped = true, partialScope = false }) {
+export default function CompanyFinancialSummaryWorkspace({ user, properties, loans, tenants, settings, bankTransactionsScoped = true, partialScope = false, bankRefreshKey = 0 }) {
   const canUseBankTransactions = bankTransactionsScoped && !partialScope
   const [reportingDate, setReportingDate] = useState(today())
   const [periodStart, setPeriodStart] = useState(oneYearBefore(today()))
@@ -33,7 +33,7 @@ export default function CompanyFinancialSummaryWorkspace({ user, properties, loa
       if (alive) { setTransactions(data || []); setLoading(false) }
     })()
     return () => { alive = false }
-  }, [user.id, canUseBankTransactions])
+  }, [user.id, canUseBankTransactions, bankRefreshKey])
 
   useEffect(() => {
     let alive = true

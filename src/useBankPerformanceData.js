@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabase.js'
 import { deduplicateTransactions, detectInternalTransfers, mapStoredBankTransaction } from './banking.js'
 
-export const useBankPerformanceData = (userId) => {
+export const useBankPerformanceData = (userId, refreshKey = 0) => {
   const [data, setData] = useState({ transactions: [], accounts: [], available: false })
   useEffect(() => {
     let active = true
@@ -28,6 +28,6 @@ export const useBankPerformanceData = (userId) => {
     }
     load()
     return () => { active = false }
-  }, [userId])
+  }, [userId, refreshKey])
   return data
 }

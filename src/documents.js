@@ -46,3 +46,18 @@ export const documentAssociationLabel = (document) => {
   if (meta.association.kind === 'property') return meta.association.label || 'BTL'
   return 'Unassigned'
 }
+
+export const normalizeRenamedFileName = (nextName, currentName = '') => {
+  const currentExtension = String(currentName || '').trim().match(/\.[^.]+$/)?.[0] || ''
+  const cleaned = String(nextName ?? '')
+    .trim()
+    .replace(/[\\/<>:"|?*\u0000-\u001f]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/-+/g, '-')
+    .slice(0, 120)
+    .trim()
+  if (!cleaned) return ''
+  const hasExtension = /\.[^.]+$/.test(cleaned)
+  return hasExtension || !currentExtension ? cleaned : `${cleaned}${currentExtension}`
+}
+

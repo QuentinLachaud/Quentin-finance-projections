@@ -1,5 +1,5 @@
 import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useRef, useMemo, useState } from 'react'
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, Building2, Download, ExternalLink,
   FileText, Landmark, Link2, RefreshCw, Search, ShieldCheck, Trash2, WalletCards,
@@ -125,7 +125,7 @@ export function CashFlowChart({ rows }) {
   </>
 }
 
-export default function BankWorkspace({ user, properties = [], tenants = [], onCashHeldChange }) {
+export default function BankWorkspace({ user, properties = [], tenants = [], onCashHeldChange, bankRefreshKey = 0 }) {
   const [connections, setConnections] = useState([])
   const [accounts, setAccounts] = useState([])
   const [transactions, setTransactions] = useState([])
@@ -139,6 +139,7 @@ export default function BankWorkspace({ user, properties = [], tenants = [], onC
   const [selectedAccountIds, setSelectedAccountIds] = useState([])
   const [showStatementImport, setShowStatementImport] = useState(false)
   const [includeDlaInBalance, setIncludeDlaInBalance] = useState(false)
+  const lastRefreshKey = useRef(bankRefreshKey)
 
   const loadData = async () => {
     const [connectionRows, accountRows, transactionRows] = await Promise.all([
@@ -185,6 +186,12 @@ export default function BankWorkspace({ user, properties = [], tenants = [], onC
     start()
     return () => { active = false }
   }, [user.id])
+
+  useEffect(() => {
+    if (lastRefreshKey.current === bankRefreshKey) return
+    lastRefreshKey.current = bankRefreshKey
+    loadData().catch((requestError) => setError(requestError.message))
+  }, [bankRefreshKey])
 
   const openConnect = async () => {
     setShowConnect(true)
