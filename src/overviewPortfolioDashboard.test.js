@@ -16,12 +16,12 @@ const overviewLead = overviewStart >= 0 && propertiesHeading >= 0 ? app.slice(ov
 
 describe('iOS-native Portfolio Overview dashboard', () => {
   it('keeps the overview summary component available', () => {
-    expect(app).toContain('<OverviewPortfolioDashboard portfolio={portfolio} settings={state.settings} />')
+    expect(app).toContain('<OverviewPortfolioDashboard portfolio={modelPortfolio} settings={state.settings} />')
   })
 
   it('replaces the old lead metrics/buffer area without changing the Properties boundary', () => {
     expect(app).toContain("import OverviewPortfolioDashboard from './OverviewPortfolioDashboard.jsx'")
-    expect(overviewLead).toContain('<OverviewPortfolioDashboard portfolio={portfolio} settings={state.settings} />')
+    expect(overviewLead).toContain('<OverviewPortfolioDashboard portfolio={modelPortfolio} settings={state.settings} />')
     expect(overviewLead).not.toContain('<section className="metrics-grid">')
     expect(overviewLead).not.toContain('overview-buffer-only')
     expect(overviewLead).not.toContain('mobile-buffer-disclosure')
@@ -32,10 +32,10 @@ describe('iOS-native Portfolio Overview dashboard', () => {
   it('orders the command centre as KPIs, property/clock operations, then scenarios', () => {
     const overviewEnd = app.indexOf("{section === 'Properties' && <>", overviewStart)
     const overview = app.slice(overviewStart, overviewEnd)
-    const dashboardAt = overview.indexOf('<OverviewPortfolioDashboard portfolio={portfolio} settings={state.settings} />')
+    const dashboardAt = overview.indexOf('<OverviewPortfolioDashboard portfolio={modelPortfolio} settings={state.settings} />')
     const propertiesAt = overview.indexOf('className="overview-operating-grid"')
     const clockAt = overview.indexOf('<aside className="overview-rent-rail"')
-    const scenariosAt = overview.indexOf('<OverviewScenarioStrip scenarios={portfolio.scenarios}')
+    const scenariosAt = overview.indexOf('<OverviewScenarioStrip scenarios={modelPortfolio.scenarios}')
 
     expect(dashboardAt).toBeGreaterThanOrEqual(0)
     expect(propertiesAt).toBeGreaterThan(dashboardAt)

@@ -89,23 +89,18 @@ export const maxAffordablePurchasePrice = (availableCash, assumptions = {}, opti
   const costAt = (purchasePrice) => acquisitionCosts({ ...normalized, purchasePrice }).cashRequired
   if (maxPrice <= 0 || costAt(0) > cash + 1e-9) return 0
 
+  // Binary search integer precision units, not an approximate floating-point
+  // interval. At an exact funding threshold the displayed buying power must
+  // agree with the crossing calculation down to the requested precision.
   let low = 0
-  let high = Math.min(maxPrice, 1000)
-  while (high < maxPrice && costAt(high) <= cash + 1e-9) {
-    low = high
-    high = Math.min(maxPrice, Math.max(high * 2, high + 1000))
-  }
-
-  if (high >= maxPrice && costAt(maxPrice) <= cash + 1e-9) return maxPrice
-
+  let high = Math.min(Number.MAX_SAFE_INTEGER, Math.floor(maxPrice / precision + 1e-8))
   let iterations = 0
-  while (high - low > precision && iterations < maxIterations) {
-    const midpoint = (low + high) / 2
-    if (costAt(midpoint) <= cash + 1e-9) low = midpoint
-    else high = midpoint
+  const priceAt = ticks => Number((ticks * precision).toFixed(8))
+  while (low < high && iterations < maxIterations) {
+    const midpoint = low + Math.ceil((high - low) / 2)
+    if (costAt(priceAt(midpoint)) <= cash + 1e-9) low = midpoint
+    else high = midpoint - 1
     iterations += 1
   }
-
-  const affordable = Math.floor((low + 1e-9) / precision) * precision
-  return Math.max(0, Math.min(maxPrice, Number(affordable.toFixed(8))))
+  return Math.min(maxPrice, priceAt(low))
 }

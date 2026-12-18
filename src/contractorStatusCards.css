@@ -1,0 +1,161 @@
+/* Consistent card dimensions, even when details are expanded. */
+.contractors-workspace .contractor-card-grid {
+  align-items: stretch;
+}
+.contractors-workspace .contractor-card {
+  box-sizing: border-box;
+  height: 310px;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 62px minmax(0, 1fr) 22px;
+  gap: 8px;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.contractors-workspace .contractor-card-head {
+  min-width: 0;
+  align-items: flex-start;
+}
+.contractors-workspace .contractor-card-identity {
+  flex: 1;
+  min-width: 0;
+}
+.contractors-workspace .contractor-card-identity strong {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.contractors-workspace .contractor-card-actions {
+  display: grid;
+  grid-template-rows: 30px 30px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.contractor-status-controls, .contractor-card-management {
+  display: flex;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 63px;
+}
+.contractor-editor-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ui-muted);
+}
+.contractor-editor-status .contractor-status-controls button,
+.contractors-workspace .contractor-card-actions .contractor-status-controls button {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ui-muted);
+  cursor: pointer;
+}
+.contractors-workspace .contractor-status-controls button:hover:not(:disabled) {
+  background: var(--ui-surface-soft);
+}
+.contractors-workspace .contractor-status-controls .contractor-status-star.is-selected { color: #b8860b; }
+.contractors-workspace .contractor-status-controls .contractor-status-ban.is-selected { color: #d14343; }
+.contractors-workspace .contractor-status-controls button:disabled {
+  opacity: .35;
+  cursor: not-allowed;
+}
+.contractors-workspace .contractor-status-controls button:focus-visible,
+.contractors-workspace .contractor-blacklist summary:focus-visible {
+  outline: 2px solid var(--ui-text);
+  outline-offset: 2px;
+}
+.contractors-workspace .contractor-card.is-starred {
+  border-color: color-mix(in srgb, #b8860b 48%, var(--ui-line));
+}
+.contractors-workspace .contractor-card.is-blacklisted {
+  border-color: color-mix(in srgb, #d14343 36%, var(--ui-line));
+}
+.contractor-card-summary {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 26px 28px 44px minmax(0, 1fr);
+  gap: 8px;
+}
+.contractors-workspace .contractor-card-trade {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  align-self: start;
+}
+.contractors-workspace .contractor-card-tags {
+  min-width: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  overflow: hidden;
+}
+.contractors-workspace .contractor-card-tags > * { flex-shrink: 0; }
+.contractors-workspace .contractor-card-contact {
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+}
+.contractor-missing-contact {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ui-muted);
+  font-size: 12.5px;
+}
+.contractors-workspace .contractor-card-meta { align-self: end; }
+.contractors-workspace .contractor-card-details {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+.contractors-workspace .contractor-card-expand { align-self: end; }
+.contractor-blacklist {
+  min-width: 0;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 8px;
+}
+.contractor-blacklist > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 4px;
+  color: var(--ui-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.contractor-blacklist > summary::-webkit-details-marker { display: none; }
+.contractor-blacklist-count {
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.contractor-blacklist-chevron {
+  margin-left: auto;
+  transition: transform .18s ease;
+}
+.contractor-blacklist[open] .contractor-blacklist-chevron { transform: rotate(180deg); }
+.contractor-blacklist[open] > .contractor-card-grid {
+  animation: contractor-blacklist-reveal .18s ease-out;
+}
+@keyframes contractor-blacklist-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .contractors-workspace .contractor-card,
+  .contractor-blacklist-chevron { transition: none; }
+  .contractor-blacklist[open] > .contractor-card-grid { animation: none; }
+}

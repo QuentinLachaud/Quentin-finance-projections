@@ -64,7 +64,7 @@ describe('BTL administration and canonical deposit registration', () => {
     expect(app).toContain('.insert({ user_id: user.id, portfolio: snapshot })')
     expect(app).not.toContain("upsert({ user_id: user.id, portfolio: state }")
     expect(app).toContain('...normalizePropertyRecord(property)')
-    expect(app).toContain('syncPropertyTenant(normalizePropertyRecord(draft), current.tenants)')
+    expect(app).toContain('syncPropertyTenant(normalizePropertyRecord({ ...draft, modelVariations: previousProperty?.modelVariations || [] }), current.tenants)')
   })
 
   it('eliminates stale tenant copies of property-owned registration fields', () => {

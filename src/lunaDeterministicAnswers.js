@@ -39,6 +39,17 @@ const STATIC_FIELDS = [
   ['purchasePrice', 'purchase price', 'purchase price'],
   ['purchaseDate', 'purchase date', 'purchase date'],
   ['bedrooms', 'bedrooms', 'bedrooms?'],
+  ['areaSqm', 'floor area (m²)', '(?:floor )?area'],
+  ['homeReportPurchase', 'purchase home report value', 'home report(?: at purchase| value)?'],
+  ['factorsFees', 'monthly factors fees', '(?:monthly )?factors fees'],
+  ['repairs', 'monthly repairs budget', '(?:monthly )?repairs budget'],
+  ['factorsProvider', 'factors provider', 'factors provider'],
+  ['factorsAccountNumber', 'factors account number', 'factors account number'],
+  ['buildingsInsuranceProvider', 'buildings insurance provider', '(?:buildings )?insurance provider'],
+  ['buildingsInsurancePolicyNumber', 'buildings insurance policy number', '(?:buildings )?insurance policy number'],
+  ['buildingsInsuranceInsuredValue', 'buildings insurance insured value', '(?:buildings )?insurance insured value'],
+  ['depositScheme', 'deposit scheme', 'deposit scheme'],
+  ['depositRegistrationNumber', 'deposit registration number', 'deposit registration number'],
   ['gasExpiry', 'gas certificate expiry', 'gas(?: safety)? certificate expiry(?: date)?'],
   ['eicrExpiry', 'EICR expiry', 'eicr expiry(?: date)?'],
   ['epcExpiry', 'EPC expiry', 'epc expiry(?: date)?'],
@@ -77,6 +88,9 @@ export const detectDeterministicPortfolioRead = (portfolio, rawMessage) => {
   if (/^who (?:is|are) the tenants? (?:for|of|at) @property$/.test(shape)
     || simpleFieldQuestion(shape, 'tenants?')) {
     return { operation: 'property.tenants', target, data: null }
+  }
+  if (simpleFieldQuestion(shape, '(?:void history|historical void rate|void rate since ownership|void days since ownership)')) {
+    return { operation: 'property.void_history', target, data: null }
   }
   for (const [field, , pattern] of STATIC_FIELDS) {
     if (simpleFieldQuestion(shape, pattern)) return {
@@ -138,11 +152,12 @@ const formatAnswer = (portfolio, args, result) => {
     const value = result[field]
     const display = value == null || value === ''
       ? 'Not recorded'
-      : ['rent', 'latestValuation', 'purchasePrice'].includes(field)
-        ? currency(value) + (field === 'rent' ? ' per month' : '')
+      : ['rent', 'latestValuation', 'purchasePrice', 'homeReportPurchase', 'factorsFees', 'repairs', 'buildingsInsuranceInsuredValue'].includes(field)
+        ? currency(value) + (['rent', 'factorsFees', 'repairs'].includes(field) ? ' per month' : '')
         : String(value)
     return '**' + (clean(result.name) || 'Property') + ' ' + label + ':** ' + display + '.'
   }
+  if (args.operation === 'property.void_history') return `**${propertyName(result)} recorded void history:** ${result.voidDays} of ${result.ownedDays} ownership days (${percent(result.voidRate, 1)}). ${result.note}`
   if (args.operation === 'property.loans') return formatLoanAnswer(result)
   if (args.operation === 'property.tenants' || args.operation === 'tenant.list') return formatTenantAnswer(result, portfolio)
   if (args.operation === 'property.financial_summary') return formatFinancialAnswer(result)

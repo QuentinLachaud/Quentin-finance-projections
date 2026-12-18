@@ -5,6 +5,7 @@ import {
   removeTenantsForProperty,
   syncPropertyTenant,
   tenantBelongsToProperty,
+  propertyVoidHistory,
 } from './tenants.js'
 import { createExpense, summarizeExpenses, filterExpenses } from './expenses.js'
 import {
@@ -20,7 +21,7 @@ import {
   normalizeContractor,
   normalizeContractorTags,
 } from './contractors.js'
-import { normalizeTimelineEvent, propertyChangeEvents, buildPropertyTimeline } from './propertyTimeline.js'
+import { normalizeTimelineEvent, propertyChangeEvents, buildPropertyTimeline, portfolioLoanChangeEvents } from './propertyTimeline.js'
 import { calculateProperty, calculatePortfolio, projectPortfolio } from './calculations.js'
 import { withPropertyLoans, summarizePropertyLoans } from './loans.js'
 import { propertyOperatingCashflow } from './portfolioFields.js'
@@ -35,6 +36,7 @@ import { acquisitionCosts, normalizeAcquisitionAssumptions } from './acquisition
 import { COMPANY_FINANCIAL_KEYS, companySettings, normalizeCompanyPortfolio, calculateMultiCompanyPortfolio, createPortfolioCompany, removeEmptyCompany, setPropertyCompany } from './multiCompany.js'
 import { validateAcquisitionSimulatorFields } from './lunaUiActions.js'
 import { applySimulatedVoids } from './voidSimulation.js'
+import { operationalDiary } from './portfolioExperience.js'
 
 const clean = (value) => String(value ?? '').trim()
 const lower = (value) => clean(value).toLowerCase()
@@ -77,6 +79,7 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
   'property.list',
   'property.get',
   'property.loans',
+  'property.void_history',
   'property.tenants',
   'property.financial_summary',
   'tenant.list',
@@ -86,8 +89,10 @@ export const LUNA_PHASE_ONE_OPERATIONS = [
   'expense.summary',
   'loan.list',
   'loan.get',
+  'loan.reorder',
   'contractor.list',
   'contractor.get',
+  'contractor_tag.list',
   'settings.get',
   'company_cost.list',
   'extraction.list',
@@ -195,7 +200,7 @@ const LOAN_FIELDS = new Set([
 
 const CONTRACTOR_FIELDS = new Set([
   'name', 'firstName', 'lastName', 'companyName', 'phone', 'email', 'trade',
-  'tagIds', 'propertyIds', 'lastJobMonth', 'lastJobYear', 'notes',
+  'tagIds', 'propertyIds', 'lastJobMonth', 'lastJobYear', 'notes', 'status',
 ])
 
 const SETTINGS_FIELDS = new Set([
@@ -290,6 +295,20 @@ const propertyIdFrom = (state, raw) => {
   if (!direct) return ''
   const byId = state.properties.find((property) => property.id === direct)
   return byId?.id || resolveProperty(state, direct).id
+}
+
+const validatedContractorPatch = (state, data) => {
+  const patch = patchFrom(data, CONTRACTOR_FIELDS)
+  if (hasOwn(patch, 'status') && !['standard', 'starred', 'blacklisted'].includes(patch.status)) throw new Error('Invalid contractor status.')
+  for (const [key, resolve] of [
+    ['propertyIds', (ref) => resolveProperty(state, ref)],
+    ['tagIds', (ref) => requireEntity(state.contractorTags, ref, 'Contractor tag', ['label'])],
+  ]) {
+    if (!hasOwn(patch, key)) continue
+    if (!Array.isArray(patch[key]) || patch[key].some(ref => typeof ref !== 'string' || !ref.trim())) throw new Error('Invalid contractor ' + key + '. Supply names or IDs.')
+    patch[key] = [...new Set(patch[key].map(ref => resolve(ref).id))]
+  }
+  return patch
 }
 
 const targetLabel = (item, fallback) => clean(item?.name || item?.title || item?.description || item?.id) || fallback
@@ -965,6 +984,11 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     }
     return writeResult(working, 'Applied ' + results.length + ' actions atomically.', { actions: results })
   }
+  if (operation === 'property.void_history') {
+    const property = resolveProperty(state, target)
+    return readResult({ property: propertyIdentity(property), ...propertyVoidHistory(property, state.tenants), note: 'Based on recorded tenancy dates; missing tenancy history can overstate voids.' })
+  }
+  if (operation === 'contractor_tag.list') return readResult(state.contractorTags)
   if (operation === 'property.list') return readResult(state.properties)
   if (operation === 'property.get') return readResult(resolveProperty(state, target))
   if (operation === 'property.loans') {
@@ -1114,6 +1138,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     const properties = withPropertyLoans(state.properties, state.loans)
     return readResult({
       scheduled: complianceDiaryItems(properties),
+      operationalDiary: operationalDiary(properties),
       actionable: actionableNotifications({
         properties, preferences: state.notificationPreferences,
         enabled: state.settings.notificationsEnabled !== false,
@@ -1169,6 +1194,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     const source = resolveProperty(state, target)
     const property = {
       ...source,
+      modelVariations: [],
       id: crypto.randomUUID(),
       name: clean(data.name) || `BTL${state.properties.length + 1}`,
       address: Object.prototype.hasOwnProperty.call(data, 'address') ? clean(data.address) : `${source.address || ''} (copy)`.trim(),
@@ -1194,7 +1220,8 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
 
   if (operation === 'property.set_active') {
     const property = resolveProperty(state, target)
-    const active = data.active !== false
+    if (typeof data.active !== 'boolean') throw new Error('Specify active true or false.')
+    const active = data.active
     state.properties = state.properties.map((item) => item.id === property.id ? { ...item, active } : item)
     return writeResult(state, `${property.name} is now ${active ? 'included' : 'excluded'} in the portfolio model.`)
   }
@@ -1220,7 +1247,11 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
   if (operation === 'tenant.update') {
     const previous = requireEntity(state.tenants, target, 'Tenant', ['name', 'email', 'phone'])
     const patch = patchFrom(data, TENANT_FIELDS, { extra: ['property'] })
-    if (patch.propertyId) patch.propertyId = propertyIdFrom(state, patch.propertyId)
+    if (hasOwn(data, 'property') && hasOwn(patch, 'propertyId')) throw new Error('Specify property or propertyId, not both.')
+    if (hasOwn(data, 'property') || hasOwn(patch, 'propertyId')) {
+      patch.propertyId = propertyIdFrom(state, data.property ?? patch.propertyId)
+      if (previous.importedFromProperty && patch.propertyId !== previous.propertyId) throw new Error('Cannot reassign a property-linked legacy tenancy; end it and create a new tenancy instead.')
+    }
     const tenant = { ...previous, ...patch }
     if (!tenantBelongsToProperty(tenant, state.properties)) throw new Error('Tenant must belong to an existing property.')
     state.tenants = state.tenants.map((item) => item.id === tenant.id ? tenant : item)
@@ -1266,6 +1297,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     if (Object.prototype.hasOwnProperty.call(raw, 'rate')) raw.rate = normalizeRate(raw.rate)
     const next = applyLoanToPortfolio(state, raw)
     const loan = next.loans.find((item) => item.id === raw.id)
+    next.propertyTimelineEvents = [...state.propertyTimelineEvents, ...portfolioLoanChangeEvents(null, loan, state, next)]
     return writeResult(next, `Added loan ${loan?.lender || loan?.id || ''}.`.trim(), { entity: loan })
   }
 
@@ -1276,6 +1308,7 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     if (Object.prototype.hasOwnProperty.call(patch, 'rate')) patch.rate = normalizeRate(patch.rate)
     const next = applyLoanToPortfolio(state, { ...previous, ...patch })
     const loan = next.loans.find((item) => item.id === previous.id)
+    next.propertyTimelineEvents = [...state.propertyTimelineEvents, ...portfolioLoanChangeEvents(previous, loan, state, next)]
     return writeResult(next, `Updated loan ${loan?.lender || loan?.id || ''}.`.trim(), { entity: loan })
   }
 
@@ -1283,18 +1316,28 @@ export function executePortfolioAction(rawState, rawArgs = {}, { confirmed = fal
     const loan = requireEntity(state.loans, target, 'Loan', ['lender', 'mortgageNumber'])
     const pending = requiresConfirmation(operation, confirmed, state, `delete loan ${loan.lender || loan.id}`)
     if (pending) return pending
-    return writeResult(removeLoanFromPortfolio(state, loan.id), `Deleted loan ${loan.lender || loan.id}.`)
+    const next = removeLoanFromPortfolio(state, loan.id)
+    next.propertyTimelineEvents = [...state.propertyTimelineEvents, ...portfolioLoanChangeEvents(loan, null, state, next)]
+    return writeResult(next, `Deleted loan ${loan.lender || loan.id}.`)
+  }
+
+  if (operation === 'loan.reorder') {
+    const loan = requireEntity(state.loans, target, 'Loan', ['lender', 'mortgageNumber'])
+    if (Object.keys(data).some(key => key !== 'index') || !Number.isInteger(data.index) || data.index < 0 || data.index >= state.loans.length) throw new Error('Specify a valid zero-based loan destination index.')
+    state.loans.splice(state.loans.indexOf(loan), 1)
+    state.loans.splice(data.index, 0, loan)
+    return writeResult(state, 'Reordered loans.', { entity: loan })
   }
 
   if (operation === 'contractor.create') {
-    const contractor = normalizeContractor({ ...createBlankContractor(), ...patchFrom(data, CONTRACTOR_FIELDS) }, state.properties, state.contractorTags)
+    const contractor = normalizeContractor({ ...createBlankContractor(), ...validatedContractorPatch(state, data) }, state.properties, state.contractorTags)
     state.contractors.push(contractor)
     return writeResult(state, `Added contractor ${contractor.name || contractor.companyName || contractor.id}.`, { entity: contractor })
   }
 
   if (operation === 'contractor.update') {
     const previous = requireEntity(state.contractors, target, 'Contractor', ['name', 'companyName', 'email', 'phone'])
-    const contractor = normalizeContractor({ ...previous, ...patchFrom(data, CONTRACTOR_FIELDS) }, state.properties, state.contractorTags)
+    const contractor = normalizeContractor({ ...previous, ...validatedContractorPatch(state, data) }, state.properties, state.contractorTags)
     state.contractors = state.contractors.map((item) => item.id === contractor.id ? contractor : item)
     return writeResult(state, `Updated contractor ${contractor.name || contractor.companyName || contractor.id}.`, { entity: contractor })
   }

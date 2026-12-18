@@ -36,12 +36,13 @@ export const buildRealisticEquityReleaseSchedule = ({
   now = new Date(),
 }) => (Array.isArray(properties) ? properties : []).flatMap((property, propertyIndex) => {
   const propertyId = String(property?.id ?? '')
-  if (!propertyId || selections?.[propertyId]?.enabled !== true) return []
+  if (!propertyId || property.active === false || selections?.[propertyId]?.enabled !== true) return []
 
   const remortgageDate = nextRemortgageDateForProperty(property)
   if (!remortgageDate) return []
 
-  const eligibleFromMonth = Math.max(0, monthsBetween(now, remortgageDate))
+  // Month zero means available today, not merely later in the same month.
+  const eligibleFromMonth = Math.max(remortgageDate > now ? 1 : 0, monthsBetween(now, remortgageDate))
   const targetLtv = Math.min(1, Math.max(0, finite(selections[propertyId]?.targetLtv, .70)))
   const modeledRate = Math.max(0, finite(property?.baseRate) + finite(rateShock))
 
@@ -84,7 +85,7 @@ export const realisticEquityReleaseCandidatesAtMonth = ({
     return [{
       ...entry,
       month: currentMonth,
-      executionDate: projectionDateAtMonth(now, currentMonth),
+      executionDate: new Date(Math.max(projectionDateAtMonth(now, currentMonth).getTime(), entry.remortgageDate.getTime(), now.getTime())),
       projectedValue: detail.projectedValue,
       previousLoanAmount: detail.loanAmount,
       release,
