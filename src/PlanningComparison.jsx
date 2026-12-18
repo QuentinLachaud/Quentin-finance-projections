@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react'
 import { projectPortfolio, currency } from './calculations.js'
 import { scenarioInputs, scenarioOffsets, projectionBreakdown } from './portfolioExperience.js'
 import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
+import { ComparisonChart, ScenarioConfirmation } from './PremiumFinancialChart.jsx'
 
 const controls = [
   ['rate', 'Mortgage rate shock', -2, 3, .25, 'pp'],
@@ -14,15 +15,6 @@ const metricsFor = isCompany => [
   ...(isCompany ? [['extractedCash','Cumulative extracted cash (before personal tax)']] : []),
   ['appreciation','Cumulative appreciation'], ['principal','Cumulative principal repaid'], ['totalGain','Total economic gain'],
 ]
-function ComparisonChart({ baseline, candidate, scenario }) {
-  const a = baseline.map(p => p.scenarios[scenario].cashPot)
-  const b = candidate.map(p => p.scenarios[scenario].cashPot)
-  const lo = Math.min(0, ...a, ...b), hi = Math.max(0, ...a, ...b)
-  const span = hi - lo || 1
-  const y = n => 12 + 108 * (hi - n) / span
-  const line = data => data.map((n,i) => (i ? 'L' : 'M') + (8 + 304 * i / Math.max(1,data.length-1)) + ' ' + y(n)).join(' ')
-  return <figure className="ux-compare-chart"><figcaption>Projected cash balance over time</figcaption><svg viewBox="0 0 320 132" role="img" aria-label={'Cash balance: baseline ends at ' + currency(a.at(-1)) + ', preview ends at ' + currency(b.at(-1))}><line x1="8" x2="312" y1={y(0)} y2={y(0)} stroke="currentColor" opacity=".2"/><path d={line(a)} fill="none" stroke="currentColor" opacity=".65" strokeDasharray="5 4" strokeWidth="2"/><path d={line(b)} fill="none" stroke="var(--green)" strokeWidth="2.5"/></svg><div className="ux-chart-legend"><span>Baseline (dashed)</span><span>Preview (solid)</span></div></figure>
-}
 function readSaved(key) {
   try {
     const items = JSON.parse(window.localStorage.getItem(key) || '[]')
@@ -37,6 +29,7 @@ export default function PlanningComparison({ properties, settings, storageKey, o
   const [saved, setSaved] = useState(() => readSaved(storageKey))
   const [status, setStatus] = useState('')
   const [monthly, setMonthly] = useState(false)
+  const [pending, setPending] = useState(null)
   const now = useMemo(() => new Date(), [])
   const baseline = useMemo(() => projectPortfolio(properties, settings, horizon, now), [properties, settings, horizon, now])
   const candidate = useMemo(() => {
@@ -54,9 +47,10 @@ export default function PlanningComparison({ properties, settings, storageKey, o
     const label = name.trim().slice(0, 60)
     if (!label) return
     const exists = saved.some(item => item.name === label)
-    if (exists && !window.confirm('Replace the saved scenario "' + label + '"?')) return
     if (!exists && saved.length >= 20) { setStatus('Maximum 20 saved scenarios. Remove one first.'); return }
-    persist([...saved.filter(item => item.name !== label), { name: label, offsets: scenarioOffsets(offsets) }])
+    const item = { name: label, offsets: scenarioOffsets(offsets) }
+    if (exists) { setPending({ kind: 'replace', item }); return }
+    persist([...saved, item])
   }
   return <section className="panel ux-planning" aria-label="Planning comparison">
     <header><div><h2>Compare a financial decision</h2><p>Compare with the current selected model and company. Preview only; saved records are unchanged.</p></div><button type="button" className="secondary-button" onClick={() => {setOffsets(scenarioOffsets()); setName(''); setStatus('Preview reset.')}}>Reset preview</button></header>
@@ -65,8 +59,13 @@ export default function PlanningComparison({ properties, settings, storageKey, o
     <ComparisonChart baseline={baseline} candidate={candidate} scenario={scenario}/>
     <div className="ux-plan-table" role="region" aria-label="Horizon comparison" tabIndex={0}><table><thead><tr><th scope="col">At horizon</th><th scope="col">Baseline</th><th scope="col">Preview</th><th scope="col">Difference</th></tr></thead><tbody>{metrics.map(([key,label]) => <tr key={key}><th scope="row">{label}</th><td>{currency(before[key])}</td><td>{currency(after[key])}</td><td>{currency(after[key]-before[key])}</td></tr>)}</tbody></table></div>
     <p><small>Uses the existing projection engine. Includes currently selected variations and void assumptions; does not introduce new future loan events or capex. Company extractions are before personal tax. Principal and extraction totals are reconciled from existing engine outputs. Saved scenarios store adjustments only and are recalculated against the current model.</small></p>
-    <div className="ux-plan-actions"><BrainDrainNumericInput aria-label="Scenario name" value={name} maxLength={60} placeholder="Name this scenario" onChange={e => setName(e.target.value)}/><button type="button" className="primary-button" disabled={!name.trim()} onClick={save}>Save scenario</button><label>Saved on this device <select value="" onChange={e => {const item=saved.find(s=>s.name===e.target.value); if(item){setOffsets(item.offsets);setName(item.name);setStatus('Scenario loaded.')}}}><option value="">Load scenario</option>{saved.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label><button type="button" className="secondary-button" disabled={!saved.some(item=>item.name===name.trim())} onClick={() => { if(window.confirm('Remove this saved scenario?')) persist(saved.filter(item=>item.name!==name.trim())) }}>Remove saved scenario</button></div>
-    {status && <p role="status">{status}</p>}
+    <div className="ux-plan-actions"><BrainDrainNumericInput aria-label="Scenario name" value={name} maxLength={60} placeholder="Name this scenario" onChange={e => setName(e.target.value)}/><button type="button" className="primary-button" disabled={!name.trim()} onClick={save}>Save scenario</button><label>Saved on this device <select value="" onChange={e => {const item=saved.find(s=>s.name===e.target.value); if(item){setOffsets(item.offsets);setName(item.name);setStatus('Scenario loaded.')}}}><option value="">Load scenario</option>{saved.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label><button type="button" className="secondary-button" disabled={!saved.some(item=>item.name===name.trim())} onClick={() => setPending({ kind: 'remove', item: { name: name.trim() } })}>Remove saved scenario</button></div>
+    {pending && <ScenarioConfirmation kind={pending.kind} name={pending.item.name} onCancel={() => setPending(null)} onConfirm={() => {
+      const remaining = saved.filter(item => item.name !== pending.item.name)
+      persist(pending.kind === 'replace' ? [...remaining, pending.item] : remaining)
+      setPending(null)
+    }}/>}
+    <p className="premium-plan-status" role="status">{status}</p>
     <button type="button" className="secondary-button" aria-expanded={monthly} onClick={() => setMonthly(v=>!v)}>{monthly?'Hide':'Show'} monthly comparison</button>
     {monthly && <div className="ux-plan-table" role="region" aria-label="Monthly comparison" tabIndex={0}><table><thead><tr><th scope="col">Month</th><th scope="col">Baseline cash</th><th scope="col">Preview cash</th><th scope="col">Difference</th></tr></thead><tbody>{baseline.map((point,i)=>{const b=point.scenarios[scenario].cashPot;const a=candidate[i].scenarios[scenario].cashPot;return <tr key={point.month}><th scope="row">{point.month === 0 ? 'Now' : point.date.toLocaleDateString('en-GB',{month:'short',year:'numeric'})}</th><td>{currency(b)}</td><td>{currency(a)}</td><td>{currency(a-b)}</td></tr>})}</tbody></table></div>}
     <div className="ux-hub-actions"><button type="button" className="secondary-button" onClick={() => onNavigate('Acquisition Simulator')}>Acquisition simulator</button><button type="button" className="secondary-button" onClick={() => onNavigate('Remortgage Simulator')}>Remortgage simulator</button><button type="button" className="secondary-button" onClick={() => onNavigate('Performance')}>Actual performance</button></div>

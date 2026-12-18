@@ -580,7 +580,7 @@ function OverviewPropertyRow({ property, onEdit, onClone, onToggle, onOpen = onE
       <OverviewPropertyActionMenu property={property} onEdit={onEdit} onClone={onClone} onToggle={onToggle} />
     </span>
 
-    <div className="overview-property-row-shell" aria-hidden={!expanded}>
+    <div className="overview-property-row-shell" aria-hidden={!expanded} inert={!expanded}>
       <div className="overview-property-row-inner">
         {(propertyMetricSupported(property, 'currentValue') || propertyHasMortgageForOverview(property)) && <PropertyFinancingSummary property={property} variant="row" />}
         <div className="overview-property-row-finance-facts">
@@ -1666,6 +1666,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
     return workspaceNavigation.some(([label]) => label === savedSection) ? savedSection : 'Overview'
   })
   const [experienceEnabled, setExperienceEnabled] = useState(() => new URLSearchParams(window.location.search).get('classic') !== '1' && window.localStorage.getItem('btl-consolidated-ui:' + user.id) !== 'off')
+  const polished = new URLSearchParams(window.location.search).get('polish') !== '0'
   const [scenarioPreviewOpen, setScenarioPreviewOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [advancedPropertyView, setAdvancedPropertyView] = useState(false)
@@ -2315,7 +2316,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
     setSection('Overview')
     setSearch('')
     setMobileNavOpen(false)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     setPrankDialog('self-aware')
   }
   const dismissPrankDialog = () => setPrankDialog(null)
@@ -2418,7 +2419,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
   const navigateMobile = (nextSection) => {
     setSection(nextSection)
     setMobileNavOpen(false)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   }
   const handleLunaUiActions = (actions) => {
     // Reject the entire navigation batch before it can discard an unsaved edit.
@@ -2491,7 +2492,7 @@ function PortfolioApp({ user, accessToken, onReady }) {
     : includedCalculated
 
   return (
-    <div className="app-shell" onFocusCapture={(event) => { if (shouldSelectZeroInput(event.target)) event.target.select() }}>
+    <div className="app-shell" data-polish={polished ? 'on' : undefined} onFocusCapture={(event) => { if (shouldSelectZeroInput(event.target)) event.target.select() }}>
       <button className={`mobile-nav-backdrop ${mobileNavOpen ? 'open' : ''}`} onClick={() => setMobileNavOpen(false)} aria-label="Close navigation" tabIndex={mobileNavOpen ? 0 : -1} />
       <aside className={`sidebar ${mobileNavOpen ? 'mobile-open' : ''}`} aria-label="Portfolio navigation">
         <div className="brand">
@@ -2674,6 +2675,10 @@ function PortfolioApp({ user, accessToken, onReady }) {
             </div>
           </div>
 
+          {polished && <div className="settings-section">
+            <div className="settings-section-copy"><h3>Workspace layout</h3><p>Choose your navigation and property workspace. Your portfolio records are unchanged.</p></div>
+            <div className="settings-toggle-row"><span><b>Consolidated layout</b><small>{experienceEnabled ? 'Grouped navigation and property workspace' : 'Classic navigation and workspaces'}</small></span><SettingsSwitch label="Consolidated layout" checked={experienceEnabled} onChange={toggleExperience} /></div>
+          </div>}
           <div className="settings-section">
             <div className="settings-section-copy">
               <h3>Notifications</h3>
@@ -2754,15 +2759,26 @@ function PortfolioApp({ user, accessToken, onReady }) {
             </div>
           </section>
 
-          {isCompanyAccount && state.companies.length > 1 && ['Performance', 'Costs & Cash Flows', 'Company Financial Summary', 'Projections', 'Acquisition Simulator'].includes(section) && <label className="company-scope-selector">
+          {(!polished || !experienceEnabled) && isCompanyAccount && state.companies.length > 1 && ['Performance', 'Costs & Cash Flows', 'Company Financial Summary', 'Projections', 'Acquisition Simulator'].includes(section) && <label className="company-scope-selector">
             <span>Showing company</span>
             <select aria-label="Select company for this workspace" value={activeCompany.id} onChange={(event) => selectCompany(event.target.value)}>
               {state.companies.map((company) => <option key={company.id} value={company.id}>{company.name}{company.enabled ? '' : ' (excluded)'}</option>)}
             </select>
           </label>}
 
+          {polished ? (experienceEnabled && <div className="ux-scope-bar premium-scope" aria-label="Portfolio context">
+            <span className="premium-scope-copy">
+              <b>{lunaPropertySelection && LUNA_WORKSPACES[lunaPropertySelection.workspace] === section ? (calculated.find(p => String(p.id) === lunaPropertySelection.propertyId)?.name || 'Selected property') : section === 'Overview' ? 'Combined enabled portfolio' : section === 'Banking' ? 'Account-wide banking' : isCompanyAccount && ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) ? activeCompany.name : 'Portfolio records'}</b>
+              <small>{includedProperties.length} {includedProperties.length === 1 ? 'property' : 'properties'} included across portfolio{simulatedVoidPropertyIds.size > 0 && <span className="premium-void-status"> · {simulatedVoidPropertyIds.size} simulated {simulatedVoidPropertyIds.size === 1 ? 'void' : 'voids'}</span>}</small>
+            </span>
+            <div className="premium-scope-actions">
+              {isCompanyAccount && ['Projections','Performance','Acquisition Simulator','Costs & Cash Flows','Company Financial Summary','Companies House'].includes(section) && <label>Company focus<select aria-label="Select company for this workspace" value={activeCompany.id} onChange={e => selectCompany(e.target.value)}>{state.companies.map(c => <option key={c.id} value={c.id}>{c.name}{c.enabled ? '' : ' (excluded from combined totals)'}</option>)}</select></label>}
+              {['Overview','Projections','Acquisition Simulator','Costs & Cash Flows','Performance'].includes(section) && <button type="button" className="secondary-button small" onClick={() => setModelInputsPopupOpen(true)}>Model inputs</button>}
+            </div>
+          </div>) : <>
           <div className="ux-context"><span>{experienceEnabled ? 'Consolidated view' : 'Classic view'}</span>{experienceEnabled && <><strong>{lunaPropertySelection && LUNA_WORKSPACES[lunaPropertySelection.workspace] === section ? (calculated.find(p => String(p.id) === lunaPropertySelection.propertyId)?.name || 'Selected property') : section === 'Overview' ? 'Combined enabled portfolio' : ['Performance','Costs & Cash Flows','Company Financial Summary','Projections','Acquisition Simulator','Companies House'].includes(section) && isCompanyAccount ? activeCompany.name : section === 'Banking' ? 'Account-wide banking' : 'Portfolio records'}</strong>{simulatedVoidPropertyIds.size > 0 && <span>· {simulatedVoidPropertyIds.size} simulated void{simulatedVoidPropertyIds.size === 1 ? '' : 's'}</span>}</>}<button type="button" className="text-button" onClick={toggleExperience}>{experienceEnabled ? 'Use classic layout' : 'Try consolidated layout'}</button></div>
           {experienceEnabled && <div className="ux-scope-bar" aria-label="Portfolio context"><span><b>{section === 'Overview' ? 'Combined portfolio' : 'Current workspace'}</b><small>{includedProperties.length} properties included across portfolio · {simulatedVoidPropertyIds.size} simulated voids</small></span>{isCompanyAccount && ['Projections','Performance','Acquisition Simulator','Costs & Cash Flows','Company Financial Summary','Companies House'].includes(section) && <label>Company focus<select value={activeCompany.id} onChange={e => selectCompany(e.target.value)}>{state.companies.map(c => <option key={c.id} value={c.id}>{c.name}{c.enabled ? '' : ' (excluded from combined totals)'}</option>)}</select></label>}{['Overview','Projections','Acquisition Simulator','Costs & Cash Flows','Performance'].includes(section) && <button type="button" className="secondary-button small" onClick={() => setModelInputsPopupOpen(true)}>Model inputs</button>}</div>}
+          </>}
           {(selectedModels.length > 0 || invalidModels.length > 0) && <div className="variation-banner" role="status"><div><strong>{modelWorkspace ? 'What-if model · ' : 'Original records · model variations not applied here'}{modelWorkspace && selectedModels.map(p => p.name + ': ' + p.modelVariationName + (p.active ? '' : ' (excluded)')).join(' · ')}</strong><small>{modelWorkspace ? 'Selected variations affect estimates, not actual records. ' : 'Saved variations are used in Overview, Costs & Cash Flows, Projections and Acquisition Simulator. '}{invalidModels.length > 0 && 'Invalid variation ignored; using original inputs.'}</small></div><button className="secondary-button small" onClick={() => setVariationSelections({})}>Reset to originals</button></div>}
           {section === 'Overview' && <>
             <div className="overview-desktop-summary-row">

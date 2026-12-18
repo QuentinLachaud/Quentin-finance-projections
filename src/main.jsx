@@ -5,6 +5,7 @@ import './styles.css'
 import './theme.css'
 import './loanPropertyCards.css'
 import './overviewCommandCentre.css'
+import './premiumUi.css'
 
 const touchZoomMedia = typeof window !== 'undefined'
   && typeof window.matchMedia === 'function'

@@ -1,0 +1,223 @@
+/* Premium presentation foundation. Palette authority remains theme.css.
+   Scoped opt-out: ?polish=0. No financial or layout-mode state changes. */
+.app-shell[data-polish="on"] {
+  --premium-space-1: 4px;
+  --premium-space-2: 8px;
+  --premium-space-3: 12px;
+  --premium-space-4: 16px;
+  --premium-space-6: 24px;
+  --premium-space-8: 32px;
+  --premium-radius-control: 8px;
+  --premium-radius-panel: 12px;
+  --premium-radius-sheet: 16px;
+  --premium-type-caption: 12px;
+  --premium-type-body: 14px;
+  --premium-type-heading: 18px;
+  --premium-type-value: 24px;
+  --premium-motion-fast: 140ms;
+  --premium-motion-normal: 220ms;
+  --premium-motion-ease: cubic-bezier(.2,.8,.2,1);
+  --premium-shadow-sheet: 0 12px 40px rgba(0,0,0,.14);
+  font-variant-numeric: tabular-nums;
+}
+.app-shell[data-polish="on"] .content { line-height: 1.5; }
+.app-shell[data-polish="on"] .hero-row { margin-bottom: var(--premium-space-4); }
+.app-shell[data-polish="on"] .hero-copy h1 {
+  font-size: clamp(25px, 2.5vw, 34px);
+  letter-spacing: -.035em; font-weight: 690; line-height: 1.2;
+}
+.app-shell[data-polish="on"] .hero-copy p { font-size: var(--premium-type-body); color: var(--ui-muted); }
+.app-shell[data-polish="on"] .panel,
+.app-shell[data-polish="on"] .property-card,
+.app-shell[data-polish="on"] .tenant-card,
+.app-shell[data-polish="on"] .bank-account,
+.app-shell[data-polish="on"] .overview-property-row,
+.app-shell[data-polish="on"] .overview-summary-card,
+.app-shell[data-polish="on"] .overview-cashflow-card,
+.app-shell[data-polish="on"] .remortgage-comparison {
+  border-radius: var(--premium-radius-panel);
+  box-shadow: none;
+}
+.app-shell[data-polish="on"] .panel > header h2,
+.app-shell[data-polish="on"] .ux-hub h2,
+.app-shell[data-polish="on"] .ux-planning h2 {
+  font-size: var(--premium-type-heading); line-height: 1.35; letter-spacing: -.018em;
+}
+.app-shell[data-polish="on"] :is(.primary-button,.secondary-button,.danger-button) {
+  border-radius: var(--premium-radius-control); box-shadow: none;
+  font-size: 13px; font-weight: 600;
+}
+.app-shell[data-polish="on"] :is(.primary-button,.secondary-button,.danger-button):not(.small) { min-height: 40px; }
+.app-shell[data-polish="on"] :is(.data-table,.projection-table,.expenses-table,.bank-transaction-table,.ux-plan-table table) {
+  font-variant-numeric: tabular-nums;
+}
+.app-shell[data-polish="on"] :is(.data-table,.projection-table,.expenses-table,.bank-transaction-table) th { font-size: var(--premium-type-caption); }
+.app-shell[data-polish="on"] :is(.settings-modal,.overview-insight-sheet,.drawer,.expense-modal) {
+  border-radius: var(--premium-radius-sheet);
+  box-shadow: var(--premium-shadow-sheet);
+}
+.app-shell[data-polish="on"] .topbar { box-shadow: none; backdrop-filter: none; }
+.app-shell[data-polish="on"] .topbar-context { min-width: 0; }
+.app-shell[data-polish="on"] .topbar-portfolio-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell[data-polish="on"] .ux-navigation { gap: var(--premium-space-1); }
+.app-shell[data-polish="on"] .ux-nav-group > button {
+  min-height: 36px; font-weight: 600; letter-spacing: .005em;
+}
+.app-shell[data-polish="on"] .ux-nav-children { gap: 2px; padding-left: var(--premium-space-2); }
+.app-shell[data-polish="on"] .ux-nav-children button { min-height: 36px; border-radius: var(--premium-radius-control); }
+.app-shell[data-polish="on"] .ux-nav-group-current { color: var(--theme-accent-light, #d0e6d8); }
+.app-shell[data-polish="on"] .premium-scope {
+  border: 0; border-bottom: 1px solid var(--ui-line);
+  border-radius: 0; padding: 0 0 var(--premium-space-3);
+  margin-bottom: var(--premium-space-6); gap: var(--premium-space-3);
+}
+.app-shell[data-polish="on"] .premium-scope-copy { flex: 1 1 210px; overflow-wrap: anywhere; }
+.app-shell[data-polish="on"] .premium-scope-copy b { font-size: 13px; font-weight: 650; }
+.app-shell[data-polish="on"] .premium-void-status { color: var(--semantic-warning); font-weight: 600; }
+.app-shell[data-polish="on"] .premium-scope-actions { display: flex; gap: var(--premium-space-3); align-items: flex-end; flex-wrap: wrap; min-width: 0; }
+.app-shell[data-polish="on"] .premium-scope-actions label { max-width: 260px; }
+.app-shell[data-polish="on"] .premium-scope-actions select { min-height: 36px; border-radius: var(--premium-radius-control); font-size: 13px; }
+.app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-card,
+.app-shell[data-polish="on"] .overview-desktop-summary-row .rent-schedule-card.rent-progress-layout {
+  border-radius: var(--premium-radius-panel);
+  background: var(--ui-surface); border-color: var(--ui-line); box-shadow: none;
+}
+.app-shell[data-polish="on"] .overview-summary-card .overview-summary-title > strong {
+  font-variant-numeric: tabular-nums; letter-spacing: -.035em;
+}
+.app-shell[data-polish="on"] .overview-summary-card .overview-summary-title > b { font-size: 13px; font-weight: 600; }
+.app-shell[data-polish="on"] .overview-summary-card .overview-summary-title > small { font-size: 12px; }
+.app-shell[data-polish="on"] .overview-summary-icon { background: transparent; border: 0; box-shadow: none; }
+.app-shell[data-polish="on"] .overview-summary-cashflow.positive .overview-summary-title > strong { color: var(--semantic-positive); }
+.app-shell[data-polish="on"] .overview-summary-cashflow.warning .overview-summary-title > strong { color: var(--semantic-negative); }
+.app-shell[data-polish="on"] .overview-summary-position .overview-summary-rows > div:last-child { display: none; }
+.app-shell[data-polish="on"] .overview-summary-buffer .overview-summary-buffer-body { display: none; }
+.app-shell[data-polish="on"] .overview-buffer-mobile-status {
+  display: grid; gap: 8px; width: 100%; margin-top: auto;
+}
+.app-shell[data-polish="on"] .overview-buffer-mobile-progress {
+  display: block; height: 6px; border-radius: 999px; overflow: hidden; background: var(--ui-surface-muted);
+}
+.app-shell[data-polish="on"] .overview-buffer-mobile-progress > span {
+  display: block; height: 100%; border-radius: inherit; background: var(--semantic-positive);
+  transition: width var(--premium-motion-normal) var(--premium-motion-ease);
+}
+.app-shell[data-polish="on"] .overview-buffer-mobile-status.is-short .overview-buffer-mobile-progress > span { background: var(--semantic-warning); }
+.app-shell[data-polish="on"] .overview-buffer-mobile-caption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: 11px; color: var(--ui-muted); }
+.app-shell[data-polish="on"] .overview-buffer-mobile-caption strong { font-size: 11px; color: var(--semantic-positive); }
+.app-shell[data-polish="on"] .overview-buffer-mobile-status.is-short .overview-buffer-mobile-caption strong { color: var(--semantic-warning); }
+.app-shell[data-polish="on"] .overview-scenario-heading .kicker,
+.app-shell[data-polish="on"] .overview-cashflow-scenario-index { display: none; }
+.app-shell[data-polish="on"] .overview-scenario-kpis { gap: 0; border-bottom: 1px solid var(--ui-line); }
+.app-shell[data-polish="on"] .overview-scenario-kpi,
+.app-shell[data-polish="on"] .overview-scenario-kpi.primary {
+  background: transparent; border: 0; border-radius: 0; padding: 12px; box-shadow: none;
+}
+.app-shell[data-polish="on"] .overview-scenario-kpi + .overview-scenario-kpi { border-left: 1px solid var(--ui-line); }
+.app-shell[data-polish="on"] .overview-scenario-kpi > span { font-size: 12px; }
+.app-shell[data-polish="on"] .overview-cashflow-card { background: var(--ui-surface); border-color: var(--ui-line); }
+.app-shell[data-polish="on"] .overview-cashflow-card-head { border-radius: 0; }
+.app-shell[data-polish="on"] .overview-property-row-shell { border-radius: 0 0 var(--premium-radius-panel) var(--premium-radius-panel); }
+.app-shell[data-polish="on"] .ux-hub .ux-facts > div {
+  border: 0; border-radius: 0; padding: var(--premium-space-3) 0; border-bottom: 1px solid var(--ui-line);
+}
+.app-shell[data-polish="on"] .ux-hub .ux-metrics .ux-facts {
+  gap: 0 var(--premium-space-4); padding: var(--premium-space-2) var(--premium-space-4);
+  border-radius: var(--premium-radius-control); background: var(--ui-surface-subtle);
+}
+.app-shell[data-polish="on"] .ux-hub .ux-metrics .ux-facts > div { border: 0; padding: var(--premium-space-3) 0; }
+.app-shell[data-polish="on"] .ux-hub .ux-tabs { border: 0; border-radius: 0; border-bottom: 1px solid var(--ui-line); padding: 0; }
+.app-shell[data-polish="on"] .ux-hub .ux-tabs button { border-radius: 0; background: transparent; box-shadow: none; font-size: 13px; }
+.app-shell[data-polish="on"] .ux-hub .ux-tabs button.active { color: var(--ui-accent); box-shadow: inset 0 -2px var(--ui-accent); }
+.app-shell[data-polish="on"] .ux-row { min-height: 48px; border-radius: 0; }
+.app-shell[data-polish="on"] .ux-plan-controls { gap: var(--premium-space-4); }
+.app-shell[data-polish="on"] .ux-plan-table th,.app-shell[data-polish="on"] .ux-plan-table td { padding: 12px 10px; }
+.app-shell[data-polish="on"] .ux-plan-table thead th { background: var(--ui-surface-subtle); }
+.app-shell[data-polish="on"] :is(.primary-button,.secondary-button,.danger-button,.ux-row,.overview-summary-card,.overview-property-row-toggle,.ux-tabs button,.sidebar nav button,.mobile-bottom-nav button) {
+  transition: color var(--premium-motion-fast) ease, background-color var(--premium-motion-fast) ease,
+    border-color var(--premium-motion-fast) ease, box-shadow var(--premium-motion-fast) ease,
+    opacity var(--premium-motion-fast) ease, transform var(--premium-motion-fast) var(--premium-motion-ease);
+}
+@media (hover: hover) {
+  .app-shell[data-polish="on"] :is(.ux-row,.overview-property-row-toggle,.overview-summary-card):hover { background: var(--ui-surface-subtle); }
+}
+.app-shell[data-polish="on"] :is(.primary-button,.secondary-button,.overview-summary-card,.mobile-bottom-nav button):active:not(:disabled) { transform: scale(.99); }
+.app-shell[data-polish="on"] .overview-property-row-shell {
+  transition: grid-template-rows var(--premium-motion-normal) var(--premium-motion-ease),
+    opacity var(--premium-motion-fast) ease;
+}
+.app-shell[data-polish="on"] .mobile-bottom-nav button { border-radius: var(--premium-radius-control); }
+.app-shell[data-polish="on"] .mobile-bottom-nav button.active { box-shadow: none; }
+@media (min-width: 1181px) {
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-card {
+    align-items: stretch; justify-content: flex-start; text-align: left; padding: 16px 14px; gap: 12px;
+  }
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-card-head { align-items: flex-start; flex-direction: row; min-height: 0; gap: 8px; }
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-icon { width: 22px; height: 22px; }
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-title { justify-items: start; min-width: 0; }
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-title > strong { font-size: clamp(19px,1.8vw,30px); white-space: normal; overflow-wrap: anywhere; }
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-cashflow .overview-summary-rows { margin-top: auto; }
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-summary-cashflow .overview-summary-rows > div:first-child { align-items: flex-start; }
+  .app-shell[data-polish="on"] .overview-desktop-summary-row .overview-position-financing { margin-top: auto; }
+}
+@media (max-width: 760px) {
+  .app-shell[data-polish="on"] .premium-scope { margin-bottom: 16px; }
+  .app-shell[data-polish="on"] .premium-scope-actions { width: 100%; }
+  .app-shell[data-polish="on"] .premium-scope-actions label { flex: 1 1 160px; max-width: 100%; }
+  .app-shell[data-polish="on"] .premium-scope-actions button { min-height: 40px; }
+  .app-shell[data-polish="on"] .overview-scenario-kpi { padding: 8px 6px; }
+  .app-shell[data-polish="on"] .overview-scenario-kpi > span { font-size: 10px; }
+  .app-shell[data-polish="on"] .overview-summary-card .overview-summary-title > strong { white-space: normal; overflow-wrap: anywhere; }
+  .app-shell[data-polish="on"] .ux-nav-group > button,.app-shell[data-polish="on"] .ux-nav-children button { min-height: 44px; }
+  .app-shell[data-polish="on"] .ux-hub .ux-metrics .ux-facts { padding-inline: 12px; }
+}
+
+/* Chart and native scenario dialog also work when the visual layer is opted out. */
+.ux-compare-chart.premium-chart {
+  min-width: 0; border-radius: var(--premium-radius-panel,12px); padding: 16px;
+  background: var(--ui-surface); box-shadow: none;
+}
+.premium-chart figcaption { font-size: 14px; color: var(--ui-text); }
+.premium-chart-readout { display: flex; align-items: baseline; gap: 12px 24px; flex-wrap: wrap; margin: 12px 0 22px; }
+.premium-chart-readout > div { display: grid; gap: 4px; min-width: 0; }
+.premium-chart-readout small { color: var(--ui-muted); font-size: 12px; }
+.premium-chart-readout strong { font-size: clamp(23px,2.5vw,30px); letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.premium-chart-readout b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.premium-chart-grid { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 8px 12px; }
+.premium-chart-axis { position: relative; min-width: 62px; }
+.premium-chart-axis span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; font-size: 11px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.ux-compare-chart.premium-chart svg { width: 100%; height: clamp(140px,22vw,230px); max-height: none; overflow: visible; touch-action: pan-y; cursor: crosshair; }
+.premium-chart-gridline { stroke: var(--ui-line); stroke-width: 1; }
+.premium-chart-zero { stroke: var(--ui-line-strong); stroke-width: 1.4; }
+.premium-chart-baseline { stroke: var(--ui-muted); stroke-width: 1.7; stroke-dasharray: 5 4; }
+.premium-chart-preview { stroke: var(--ui-accent); stroke-width: 2.3; stroke-linejoin: round; stroke-linecap: round; }
+.premium-chart-cursor { stroke: var(--ui-muted); stroke-width: 1; opacity: .7; stroke-dasharray: 2 3; }
+.premium-chart-dates { grid-column: 2; display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--ui-muted); }
+.premium-chart-legend { justify-content: flex-start; flex-wrap: wrap; margin: 16px 0 12px; }
+.premium-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.premium-chart-legend i { width: 18px; border-top: 2px solid var(--ui-accent); }
+.premium-chart-legend .premium-legend-baseline { border-top: 2px dashed var(--ui-muted); }
+.premium-chart-inspect { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ui-muted); }
+.premium-chart-inspect input { flex: 1; min-width: 0; accent-color: var(--ui-accent); }
+.premium-plan-status { min-height: 1.5em; margin: 6px 0; font-size: 13px; color: var(--ui-muted); }
+.premium-confirm-dialog {
+  width: min(420px,calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto;
+  padding: 24px; border: 1px solid var(--ui-line); border-radius: 16px;
+  color: var(--ui-text); background: var(--ui-surface); box-shadow: 0 12px 40px rgba(0,0,0,.18);
+}
+.premium-confirm-dialog::backdrop { background: rgba(0,0,0,.38); }
+.premium-confirm-dialog h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.3; }
+.premium-confirm-dialog p { margin: 0 0 24px; color: var(--ui-muted); overflow-wrap: anywhere; }
+.premium-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.premium-confirm-actions button { min-height: 44px; }
+@media (max-width: 480px) {
+  .ux-compare-chart.premium-chart { padding: 12px; }
+  .premium-chart-grid { column-gap: 8px; }
+  .premium-chart-axis { min-width: 52px; }
+  .premium-chart-axis span,.premium-chart-dates { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell[data-polish="on"] { --premium-motion-fast: 0ms; --premium-motion-normal: 0ms; }
+  .app-shell[data-polish="on"] :is(.overview-summary-card,.primary-button,.secondary-button,.mobile-bottom-nav button):active { transform: none; }
+  .app-shell[data-polish="on"] .overview-property-row-shell { transition: none; }
+}
