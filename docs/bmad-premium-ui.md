@@ -11,3 +11,5 @@ Validation: npm ci, npm test, npm run build (required validate-btl-portfolio). T
 Risk: cross-workspace UX; manual approval before merge. BMAD adapted from official guidance, separate self-review, not native skills/independent agent. Deferred if not verified: full stylesheet migration, every specialist chart/table, every legacy confirm/loading state; do not claim exhaustive app-wide QA.
 
 Implementation review: use a single scope strip for both classic and consolidated layouts; retain the dedicated Companies House selector. Explicitly label hypothetical voids as model-only outside calculation workspaces. The CSS assertion reads the actual file rather than Vite’s mocked CSS module. The visual opt-out restores prior styling and shell, not the enhanced chart or confirmation accessibility fixes.
+
+Review refinement: extracted existing projection geometry unchanged into premiumChart.js; both projection and comparison use it. Added chart pointer/horizon and native confirmation lifecycle tests, plus shared chart surfaces. No projection data or scenario colour changes.

@@ -1,24 +1,23 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { currency } from './calculations.js'
 import BrainDrainNumericInput from './BrainDrainNumericInput.jsx'
-import { cashChartScale, chartIndex, chartCoordinate } from './premiumChart.js'
-
-const compact = new Intl.NumberFormat('en-GB', { style:'currency', currency:'GBP', notation:'compact', maximumFractionDigits:2 })
+import { projectionAxis, projectionIndexAt, compactProjectionCurrency, chartCoordinate } from './premiumChart.js'
 const month = point => point?.month === 0 ? 'Now' : point?.date?.toLocaleDateString('en-GB', { month:'short', year:'numeric' }) || 'Unknown month'
 
 export function ComparisonChart({ baseline, candidate, scenario }) {
   const [selected, setSelected] = useState(null)
+  useEffect(() => setSelected(null), [baseline.length, scenario])
   const a = baseline.map(p => p.scenarios[scenario].cashPot)
   const b = candidate.map(p => p.scenarios[scenario].cashPot)
   if (!a.length || a.length !== b.length || [...a,...b].some(v => !Number.isFinite(v))) return <p role="status">Cash balance chart unavailable.</p>
   const index = Math.min(selected ?? a.length-1, a.length-1)
-  const scale = cashChartScale([...a,...b])
+  const scale = projectionAxis([...a,...b])
   const x = i => 1000 * i / Math.max(1,a.length-1)
   const y = v => 2 + 96 * chartCoordinate(v,scale)/100
   const line = values => values.map((v,i) => (i ? 'L' : 'M') + x(i) + ' ' + y(v)).join(' ')
   const inspect = event => {
     const bounds = event.currentTarget.getBoundingClientRect()
-    if (bounds.width > 0) setSelected(chartIndex((event.clientX-bounds.left)/bounds.width,a.length))
+    if (bounds.width > 0) setSelected(projectionIndexAt(event.clientX,bounds.left,bounds.width,a.length))
   }
   const dates = [...new Set([0, Math.floor((a.length-1)/2), a.length-1])]
   const equal = a.every((value,i) => value === b[i])
@@ -30,7 +29,7 @@ export function ComparisonChart({ baseline, candidate, scenario }) {
       <div><small>Difference</small><b className={b[index] > a[index] ? 'positive' : b[index] < a[index] ? 'negative' : ''}>{currency(b[index]-a[index])}</b></div>
     </div>
     <div className="premium-chart-grid">
-      <div className="premium-chart-axis" aria-hidden="true">{scale.ticks.map(tick => <span key={tick} style={{top:y(tick)+'%'}}>{compact.format(tick)}</span>)}</div>
+      <div className="premium-chart-axis" aria-hidden="true">{scale.ticks.map(tick => <span key={tick} style={{top:y(tick)+'%'}}>{compactProjectionCurrency(tick)}</span>)}</div>
       <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label={'Cash balance: baseline ends at '+currency(a.at(-1))+', preview ends at '+currency(b.at(-1))}
         onPointerDown={inspect} onPointerMove={event => {if(event.pointerType !== 'touch') inspect(event)}}>
         {scale.ticks.map(tick => <line key={tick} x1="0" x2="1000" y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'premium-chart-zero' : 'premium-chart-gridline'} vectorEffect="non-scaling-stroke"/>)}

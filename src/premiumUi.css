@@ -224,3 +224,13 @@
 
 /* Keep complete values readable rather than forcing them into clipped cells. */
 .premium-chart-readout strong,.premium-chart-readout b { overflow-wrap: anywhere; }
+
+/* Consistent financial chart surfaces and readouts without changing scenario colours. */
+.app-shell[data-polish="on"] .projection-interactive-chart,
+.app-shell[data-polish="on"] .performance-v2-chart-card { border-radius: var(--premium-radius-panel); box-shadow: none; }
+.app-shell[data-polish="on"] .projection-readout,
+.app-shell[data-polish="on"] .performance-v2-chart-readout { font-variant-numeric: tabular-nums; }
+.app-shell[data-polish="on"] .projection-plot text,
+.app-shell[data-polish="on"] .performance-v2-chart text { fill: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.app-shell[data-polish="on"] .projection-grid-line { stroke: var(--ui-line); stroke-width: 1; }
+.app-shell[data-polish="on"] .projection-zero-line { stroke: var(--ui-line-strong); }

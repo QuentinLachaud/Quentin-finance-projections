@@ -1,7 +1,7 @@
 import React from 'react'
 import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { cashChartScale, chartCoordinate, chartIndex } from './premiumChart.js'
+import { projectionAxis, chartCoordinate, projectionIndexAt } from './premiumChart.js'
 import { ComparisonChart, ScenarioConfirmation } from './PremiumFinancialChart.jsx'
 import app from './App.jsx?raw'
 import { readFileSync } from 'node:fs'
@@ -9,7 +9,7 @@ const styles = readFileSync(new URL('./premiumUi.css', import.meta.url), 'utf8')
 
 describe('premium presentation contracts', () => {
   it.each([[0,0],[-14000,-3000],[12000,19800],[-1200,1700],[.01,.02]])('keeps every value and zero in finite labelled bounds (%s, %s)', (...values) => {
-    const scale = cashChartScale(values)
+    const scale = projectionAxis(values)
     expect(scale.min).toBeLessThanOrEqual(Math.min(0,...values))
     expect(scale.max).toBeGreaterThanOrEqual(Math.max(0,...values))
     expect(scale.max).toBeGreaterThan(scale.min)
@@ -19,7 +19,7 @@ describe('premium presentation contracts', () => {
     for (const value of values) expect(chartCoordinate(value,scale)).toBeLessThanOrEqual(100)
   })
   it('clamps pointer inspection to valid months', () => {
-    expect([chartIndex(-1,61),chartIndex(.5,61),chartIndex(1,61),chartIndex(2,61),chartIndex(.5,1)]).toEqual([0,30,60,60,0])
+    expect([projectionIndexAt(-1,0,1,61),projectionIndexAt(.5,0,1,61),projectionIndexAt(1,0,1,61),projectionIndexAt(2,0,1,61),projectionIndexAt(.5,0,1,1)]).toEqual([0,30,60,60,0])
   })
   it('renders axes, real final values and accessible month control', () => {
     const series = values => values.map((cashPot,month)=>({month,date:new Date(2026,month,1),scenarios:[{cashPot}]}))
