@@ -47,7 +47,7 @@ export default function PortfolioScheduleWorkspace({ properties, loans, companie
   })
   return <div className="portfolio-schedule-workspace">
     <div className="company-summary-toolbar">
-      {companies.length > 0 && <label>Portfolio scope<select value={companyId ?? ''} onChange={event => setScope(event.target.value)} disabled={exporting}><option value="">All properties</option>{companies.map(company => <option key={company.id} value={String(company.id)}>{company.name}</option>)}</select></label>}
+      {companies.length > 0 && <label>Portfolio scope<select value={companyId ?? ''} onChange={event => setScope(event.target.value)} disabled={exporting}><option value="">Enabled properties</option>{companies.map(company => <option key={company.id} value={String(company.id)}>{company.name}</option>)}</select></label>}
       <button type="button" className="secondary-button" disabled={exporting || (!editing && !schedule.rows.length) || (editing && invalid)} aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? <Check size={16} /> : <Pencil size={16} />}{editing ? 'Done editing' : 'Edit report'}</button>
       {excludedIds.size > 0 && <button type="button" className="secondary-button" disabled={exporting} onClick={() => setExcludedIds(new Set())}>Restore removed rows ({excludedIds.size})</button>}
       {(edits.size > 0 || excludedIds.size > 0) && <button type="button" className="secondary-button" disabled={exporting} onClick={() => { setEdits(new Map()); setExcludedIds(new Set()) }}><RotateCcw size={16} />Reset edits</button>}

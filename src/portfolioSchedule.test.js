@@ -3,8 +3,8 @@ import { buildPortfolioSchedule, scheduleCells, scheduleColumns, validScheduleEd
 import { buildPortfolioSchedulePdf } from './portfolioSchedulePdf.js'
 
 const properties = [
-  { id: 'a', companyId: 'one', name: 'BTL1', flatNumber: '2/1', address: 'High Street', postcode: 'G1 1AA', latestValuation: 200000, rent: 1000, garageRent: 50, epc: 'B', active: false, tenantName: 'SECRET_TENANT', extraction: 'SECRET_EXTRACTION' },
-  { id: 'b', companyId: 'two', name: 'BTL2', address: 'Second Street', latestValuation: 100000, rent: 800, epc: 'C' },
+  { id: 'a', companyId: 'one', name: 'BTL1', flatNumber: '2/1', address: 'High Street', postcode: 'G1 1AA', latestValuation: 200000, rent: 1000, garageRent: 50, epc: 'B', active: true, tenantName: 'SECRET_TENANT', extraction: 'SECRET_EXTRACTION' },
+  { id: 'b', companyId: 'two', name: 'BTL2', address: 'Second Street', latestValuation: 100000, rent: 800, epc: 'C', active: true },
 ]
 const loans = [
   { id: 'l1', propertyId: 'a', principalAmount: 120000, currentBalance: 90000, lender: 'Bank A', mortgageNumber: 'SECRET_ACCOUNT' },
@@ -13,7 +13,7 @@ const loans = [
   { id: 'unlinked', propertyId: '', principalAmount: 999999, lender: 'SECRET_UNLINKED' },
 ]
 describe('broker portfolio schedule', () => {
-  it('uses original recorded values, includes excluded scenario properties, sums linked balances and weights LTV', () => {
+  it('uses original recorded values, sums included linked balances and weights LTV', () => {
     const schedule = buildPortfolioSchedule({ properties, loans })
     expect(schedule.rows[0]).toEqual({ propertyId: 'a', address: '2/1, High Street, G1 1AA', value: 200000, debt: 100200, ltv: 0.501, rentMonthly: 1050, lender: 'Bank A / Bank B', epc: 'B' })
     expect(schedule.totals).toMatchObject({ value: 300000, debt: 180200, ltv: 180200 / 300000, rentMonthly: 1850 })
@@ -21,7 +21,7 @@ describe('broker portfolio schedule', () => {
     expect(scheduleColumns.map(column => column.key)).toEqual(['address','value','debt','ltv','rentMonthly','lender','epc'])
   })
   it('restricts explicitly chosen company without leaking other companies or treating missing values as zero', () => {
-    const schedule = buildPortfolioSchedule({ properties: [...properties, { id: 'c', companyId: 'one', name: 'Incomplete', rent: '' }], loans, companies: [{ id: 'one', name: 'Company One' }], companyId: 'one' })
+    const schedule = buildPortfolioSchedule({ properties: [...properties, { id: 'c', companyId: 'one', name: 'Incomplete', rent: '', active: true }], loans, companies: [{ id: 'one', name: 'Company One' }], companyId: 'one' })
     expect(schedule.scope).toBe('Company One')
     expect(schedule.rows).toHaveLength(2)
     expect(schedule.rows[1]).toMatchObject({ value: null, debt: 0, ltv: null, rentMonthly: null, lender: 'None recorded', epc: 'Not recorded' })
@@ -31,7 +31,7 @@ describe('broker portfolio schedule', () => {
   })
   it('uses the exact recorded Property Specs EPC even when a score or qualifier is present', async () => {
     const specs = ['B (82)', 'C - 74', '  D  ', 'b', '', null]
-    const schedule = buildPortfolioSchedule({ properties: specs.map((epc, i) => ({ id: String(i), name: 'Property ' + i, epc })) })
+    const schedule = buildPortfolioSchedule({ properties: specs.map((epc, i) => ({ id: String(i), name: 'Property ' + i, epc, active: true })) })
     expect(schedule.rows.map(row => row.epc)).toEqual(['B (82)', 'C - 74', 'D', 'b', 'Not recorded', 'Not recorded'])
     expect(schedule.rows.map(row => scheduleCells(row).at(-1))).toEqual(schedule.rows.map(row => row.epc))
     const output = (await buildPortfolioSchedulePdf(schedule)).output()
@@ -97,6 +97,22 @@ describe('broker portfolio schedule', () => {
     const empty = buildPortfolioSchedule({ properties, loans, excludedIds: new Set(['a', 'b']) })
     expect(empty.rows).toEqual([])
     expect(empty.totals.ltv).toBeNull()
+  })
+  it('reacts to property and company inclusion toggles, preserves report edits, and exports only selected rows', async () => {
+    const companies = [{ id: 'one', name: 'Company One', enabled: true }, { id: 'two', name: 'Company Two', enabled: true }]
+    const edits = new Map([['a', { lender: 'Edited lender' }]])
+    const toggled = properties.map(p => p.id === 'b' ? { ...p, active: false } : p)
+    const schedule = buildPortfolioSchedule({ properties: toggled, loans, companies, edits })
+    expect(schedule.rows.map(row => row.propertyId)).toEqual(['a'])
+    expect(schedule.rows[0].lender).toBe('Edited lender')
+    expect(schedule.scope).toBe('Selected properties')
+    expect(schedule.totals).toMatchObject({ value: 200000, debt: 100200, rentMonthly: 1050, ltv: 0.501 })
+    expect((await buildPortfolioSchedulePdf(schedule)).output()).not.toContain('Second Street')
+    expect(buildPortfolioSchedule({ properties, loans, companies, edits }).rows).toHaveLength(2)
+    const disabled = companies.map(c => c.id === 'one' ? { ...c, enabled: false } : c)
+    expect(buildPortfolioSchedule({ properties, loans, companies: disabled }).rows.map(row => row.propertyId)).toEqual(['b'])
+    expect(buildPortfolioSchedule({ properties, loans, companies: disabled, companyId: 'one' }).rows).toEqual([])
+    expect(buildPortfolioSchedule({ properties: toggled, loans, companies, excludedIds: new Set(['a']) }).rows).toEqual([])
   })
   it('handles an empty portfolio', async () => {
     const schedule = buildPortfolioSchedule()

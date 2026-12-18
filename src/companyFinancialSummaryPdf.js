@@ -19,7 +19,7 @@ export async function exportCompanyFinancialSummaryPdf(snapshot, filename = 'com
   text(`Incorporated ${safe(snapshot.company?.incorporationDate)}  •  ${safe(snapshot.company?.jurisdiction)}  •  Directors: ${crop((snapshot.company?.directors || []).join(', '), 68)}`, M, 37, { size: 8.5 })
   if (snapshot.company?.ownershipSummary) text(`Ownership / control: ${crop(snapshot.company.ownershipSummary, 112)}`, M, 41, { size: 7.8, colour: grey })
 
-  let y = section('1. Portfolio overview', 45)
+  let y = section(snapshot.partialScope ? '1. Portfolio overview — Selected properties only' : '1. Portfolio overview', 45)
   const metrics = [
     ['Portfolio value', money(snapshot.portfolio.portfolioValue)], ['Mortgage debt', money(snapshot.portfolio.mortgageDebt)],
     ['Aggregate LTV', pct(snapshot.portfolio.aggregateLtv)], ['Annual contracted rent', money(snapshot.portfolio.annualContractedRent)],

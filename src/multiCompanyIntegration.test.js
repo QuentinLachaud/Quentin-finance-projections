@@ -49,7 +49,8 @@ describe('company ownership integration contract', () => {
   it('disables pooled bank balances and unallocated transaction actuals for multi-company accounts', () => {
     expect(app).toContain('if (isCompanyAccount && state.companies.length > 1) return')
     expect(app).toContain('bankTransactionsScoped={state.companies.length === 1}')
-    expect(summary).toContain('if (!bankTransactionsScoped)')
+    expect(summary).toContain('const canUseBankTransactions = bankTransactionsScoped && !partialScope')
+    expect(summary).toContain('if (!canUseBankTransactions)')
     expect(summary).toContain('setTransactions([])')
     expect(summary).toContain('Trailing actual banking transactions are unavailable for this entity')
   })
