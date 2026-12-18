@@ -100,3 +100,27 @@ export function scenarioInputs(properties, settings, offsets) {
       appreciationRate: Math.max(-.99, (Number(settings.appreciationRate) || 0) + d.appreciation / 100) },
   }
 }
+
+// Reconcile the existing engine outputs without changing projection maths.
+export function projectionBreakdown(point, openingCash) {
+  const retainedCash = point.cashPot - openingCash
+  return { ...point, retainedCash, extractedCash: point.cashflow - retainedCash,
+    principal: point.totalGain - point.cashflow - point.appreciation }
+}
+
+// An explicit document association always wins over older name-based metadata.
+// Name fallback is available only for legacy entries with a unique property name.
+export function propertyHubExpenses(expenses, property, properties) {
+  if (!property) return []
+  return expenses.filter(entry => {
+    const association = entry.document?.association
+    if (association && typeof association === 'object') {
+      return association.kind === 'property' && String(association.id ?? '') === String(property.id)
+    }
+    const id = entry.document?.propertyId ?? entry.propertyId
+    if (id != null && id !== '') return String(id) === String(property.id)
+    const name = String(property.name ?? '').trim().toLowerCase()
+    return Boolean(name) && String(entry.property ?? '').trim().toLowerCase() === name
+      && properties.filter(p => String(p.name ?? '').trim().toLowerCase() === name).length === 1
+  })
+}

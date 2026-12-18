@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attentionItems, operationalDiary, previewPortfolio, uxGroups, lastCompleteComparison, mobileWorkspace, scenarioOffsets, scenarioInputs } from './portfolioExperience.js'
+import { attentionItems, operationalDiary, previewPortfolio, uxGroups, lastCompleteComparison, mobileWorkspace, scenarioOffsets, scenarioInputs, projectionBreakdown, propertyHubExpenses } from './portfolioExperience.js'
 import { calculatePortfolio, projectPortfolio } from './calculations.js'
 import { calculateMultiCompanyPortfolio, createPortfolioCompany } from './multiCompany.js'
 import { applySimulatedVoids } from './voidSimulation.js'
@@ -88,5 +88,27 @@ describe('planning and navigation expansion', () => {
     expect(input.settings.rateShock).toBeCloseTo(.005)
     expect(input.settings.rentGrowthRate).toBeCloseTo(.025)
     expect(props[0].rent).toBe(1000)
+  })
+})
+
+describe('financial presentation and property associations', () => {
+  it('reconciles extracted cash and principal without counting opening cash as income', () => {
+    expect(projectionBreakdown({cashPot:12000,cashflow:5000,appreciation:3000,totalGain:9000},10000))
+      .toMatchObject({retainedCash:2000,extractedCash:3000,principal:1000})
+    expect(projectionBreakdown({cashPot:8000,cashflow:-1000,appreciation:-500,totalGain:-1300},10000))
+      .toMatchObject({retainedCash:-2000,extractedCash:1000,principal:200})
+  })
+  it('honours explicit association over duplicate names and excludes company documents', () => {
+    const one={id:'1',name:'Flat'},two={id:'2',name:'Flat'}
+    const entries=[
+      {id:'one',document:{association:{kind:'property',id:1}}},
+      {id:'two',property:'Flat',document:{association:{kind:'property',id:'2'}}},
+      {id:'company',property:'Flat',document:{association:{kind:'company',id:'1'}}},
+      {id:'legacy',property:'Flat'},
+      {id:'legacy-id',propertyId:'1'},
+    ]
+    expect(propertyHubExpenses(entries,one,[one,two]).map(e=>e.id)).toEqual(['one','legacy-id'])
+    expect(propertyHubExpenses(entries,one,[one]).map(e=>e.id)).toEqual(['one','legacy','legacy-id'])
+    expect(propertyHubExpenses(entries,null,[one])).toEqual([])
   })
 })
