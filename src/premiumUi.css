@@ -221,3 +221,6 @@
   .app-shell[data-polish="on"] :is(.overview-summary-card,.primary-button,.secondary-button,.mobile-bottom-nav button):active { transform: none; }
   .app-shell[data-polish="on"] .overview-property-row-shell { transition: none; }
 }
+
+/* Keep complete values readable rather than forcing them into clipped cells. */
+.premium-chart-readout strong,.premium-chart-readout b { overflow-wrap: anywhere; }

@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { cashChartScale, chartCoordinate, chartIndex } from './premiumChart.js'
 import { ComparisonChart, ScenarioConfirmation } from './PremiumFinancialChart.jsx'
 import app from './App.jsx?raw'
-import styles from './premiumUi.css?raw'
+import { readFileSync } from 'node:fs'
+const styles = readFileSync(new URL('./premiumUi.css', import.meta.url), 'utf8')
 
 describe('premium presentation contracts', () => {
   it.each([[0,0],[-14000,-3000],[12000,19800],[-1200,1700],[.01,.02]])('keeps every value and zero in finite labelled bounds (%s, %s)', (...values) => {
@@ -42,7 +43,9 @@ describe('premium presentation contracts', () => {
     expect(app).toContain("get('polish') !== '0'")
     expect(app).toContain('if (!discardSingleChanges()) return')
     expect(app).toContain('inert={!expanded}')
-    expect(app).toContain('(!polished || !experienceEnabled) && isCompanyAccount')
+    expect(app).toContain('!polished && isCompanyAccount')
+    expect(app).toContain('polished ? <div className="ux-scope-bar premium-scope"')
+    expect(app).toContain("!modelWorkspace ? ' (model only)' : ''")
     expect(styles).toContain('prefers-reduced-motion: reduce')
     expect(styles).toContain('--premium-motion-fast')
   })

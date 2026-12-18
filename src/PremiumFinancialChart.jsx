@@ -21,6 +21,7 @@ export function ComparisonChart({ baseline, candidate, scenario }) {
     if (bounds.width > 0) setSelected(chartIndex((event.clientX-bounds.left)/bounds.width,a.length))
   }
   const dates = [...new Set([0, Math.floor((a.length-1)/2), a.length-1])]
+  const equal = a.every((value,i) => value === b[i])
   return <figure className="ux-compare-chart premium-chart">
     <figcaption>Projected cash balance</figcaption>
     <div className="premium-chart-readout">
@@ -39,7 +40,7 @@ export function ComparisonChart({ baseline, candidate, scenario }) {
       </svg>
       <div className="premium-chart-dates" aria-hidden="true">{dates.map(i => <span key={i}>{month(baseline[i])}</span>)}</div>
     </div>
-    <div className="ux-chart-legend premium-chart-legend"><span><i className="premium-legend-baseline"/>Baseline (dashed)</span><span><i className="premium-legend-preview"/>Preview (solid)</span></div>
+    <div className="ux-chart-legend premium-chart-legend"><span><i className="premium-legend-baseline"/>Baseline (dashed)</span><span><i className="premium-legend-preview"/>Preview (solid)</span>{equal && <span>Preview matches baseline</span>}</div>
     <label className="premium-chart-inspect"><span>Inspect month</span><BrainDrainNumericInput type="range" min={0} max={a.length-1} step={1} value={index} aria-label="Inspect projected month" aria-valuetext={month(baseline[index])+', baseline '+currency(a[index])+', preview '+currency(b[index])} onChange={e=>setSelected(Number(e.target.value))}/></label>
   </figure>
 }
